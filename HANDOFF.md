@@ -4,7 +4,10 @@
 - Done: project skeleton, Spring Boot server project created
 
 ## Phase 1
-- What works: WebSocket server on port 8080 at /ws, echo test page, logs connects and disconnects, a closed socket doesn't affect other clients, tested with a laptop and phones at the same time
-- What's missing: no login, no contacts, no routing between users (Phase 2)
+- Done: WebSocket server on port 8080 at /ws, echo test, logs connects and disconnects, closed sockets handled
+
+## Phase 2
+- What works: login with a username, online contact list, two-way messages routed by username, separate chat log per contact, tested with phone and laptop
+- What's missing: no reliability yet (messages to offline users are lost, no acks, no reconnect), which is Phase 3
 - How to run: cd server, then .\mvnw spring-boot:run, then open http://<laptop-ip>:8080 on a phone
-- Network notes: laptop on the same Wi-Fi as the phones, Windows network set to Private, firewall rule added for TCP 8080
+- Message format: { id, from, to, type, timestamp, body }, with type "login", "message" or "users"
