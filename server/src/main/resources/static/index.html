@@ -8,8 +8,9 @@
   body { font-family: sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; }
   #login { padding: 20px; }
   #chat { display: none; flex: 1; flex-direction: column; padding: 10px; min-height: 0; }
+  #status { font-size: 13px; padding: 4px 8px; border-radius: 6px; color: #fff; background: #e0a800; margin-bottom: 6px; }
   #contacts { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
-  #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; }
+  #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; white-space: nowrap; }
   #contacts button.active { background: #0a7cff; color: #fff; }
   #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 8px; border-radius: 8px; }
   .bubble { max-width: 75%; margin: 4px 0; padding: 6px 10px; border-radius: 10px; }
@@ -28,6 +29,7 @@
   </div>
 
   <div id="chat">
+    <div id="status">connecting...</div>
     <div id="contacts"></div>
     <div id="log">Pick a contact above to start chatting</div>
     <div id="bar">
@@ -37,53 +39,157 @@
   </div>
 
 <script>
-  let ws, me, current = null;
-  let onlineUsers = [];
-  const logs = {};   // contact name -> array of messages (one chat log per contact)
+  // ---------- state ----------
+  let ws = null, me = null, current = null;
+  let reconnectTimer = null, attempts = 0, lastHeard = 0, connectStart = 0;
+  let lastSeq = 0;                      // highest server sequence number we have processed
+  let allUsers = [], onlineUsers = [];
+  const logs = {};                      // contact name -> messages (one chat log per contact)
+  const unread = {};                    // contact name -> number of unread messages
+  const seenIds = new Set();            // ids of messages already shown (dedupe)
+  const ackedIds = new Set();           // ids of my messages the server has confirmed
+  const pending = new Map();            // id -> my messages not yet acked (resent after reconnect)
 
+  // ---------- login ----------
   function login() {
     me = document.getElementById('name').value.trim();
     if (!me) return;
-    ws = new WebSocket(`ws://${location.host}/ws`);
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'login', from: me }));
-    ws.onmessage = (e) => {
-      const msg = JSON.parse(e.data);
-      if (msg.type === 'users') {
-        onlineUsers = msg.body;
-        renderContacts();
-      } else if (msg.type === 'message') {
-        (logs[msg.from] = logs[msg.from] || []).push(msg);
-        if (current === msg.from) renderLog();
-      }
-    };
     document.getElementById('login').style.display = 'none';
     document.getElementById('chat').style.display = 'flex';
+    connect();
+    setInterval(heartbeat, 4000);
   }
 
+  // ---------- connection handling ----------
+  function connect() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    setStatus('connecting...', '#e0a800');
+    connectStart = Date.now();
+    const sock = new WebSocket(`ws://${location.host}/ws`);
+    ws = sock;
+
+    sock.onopen = () => {
+      if (sock !== ws) return;
+      attempts = 0;
+      lastHeard = Date.now();
+      setStatus('connected', '#2e9e4f');
+      // 1) log in and tell the server the last message we processed, so it replays what we missed
+      sock.send(JSON.stringify({ type: 'login', from: me, lastSeen: lastSeq }));
+      // 2) resend every message the server has not acknowledged yet
+      pending.forEach((m) => sock.send(JSON.stringify(m)));
+    };
+    sock.onmessage = (e) => { if (sock === ws) handle(JSON.parse(e.data)); };
+    sock.onclose = () => { if (sock === ws) scheduleReconnect(); };
+    sock.onerror = () => {};
+  }
+
+  // Retry with exponential backoff: 1s, 2s, 4s, 8s, then every 10s
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    const delay = Math.min(1000 * Math.pow(2, attempts), 10000);
+    attempts++;
+    setStatus('offline, retrying in ' + Math.round(delay / 1000) + 's...', '#d33');
+    reconnectTimer = setTimeout(connect, delay);
+  }
+
+  function dropAndReconnect() {
+    const old = ws;
+    ws = null;
+    if (old) { try { old.close(); } catch (e) {} }
+    scheduleReconnect();
+  }
+
+  function reconnectNow() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    connect();
+  }
+
+  // Every 4s: ping the server. If it has been silent for 10s, the link is dead.
+  function heartbeat() {
+    if (!ws) return;
+    if (ws.readyState === WebSocket.OPEN) {
+      if (Date.now() - lastHeard > 10000) { dropAndReconnect(); return; }
+      ws.send(JSON.stringify({ type: 'ping' }));
+    } else if (ws.readyState === WebSocket.CONNECTING && Date.now() - connectStart > 8000) {
+      dropAndReconnect();
+    }
+  }
+
+  // Reconnect immediately when the phone gets Wi-Fi back or the page returns to the screen
+  window.addEventListener('online', () => {
+    if (me && (!ws || ws.readyState > 1)) { attempts = 0; reconnectNow(); }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && me && (!ws || ws.readyState > 1)) { attempts = 0; reconnectNow(); }
+  });
+
+  function setStatus(text, color) {
+    const s = document.getElementById('status');
+    s.textContent = text;
+    s.style.background = color;
+  }
+
+  // ---------- incoming messages ----------
+  function handle(msg) {
+    lastHeard = Date.now();
+
+    if (msg.type === 'users') {
+      onlineUsers = msg.online;
+      allUsers = msg.all;
+      renderContacts();
+
+    } else if (msg.type === 'ack') {
+      // the server stored my message: stop resending it and show the tick
+      pending.delete(msg.id);
+      ackedIds.add(msg.id);
+      renderLog();
+
+    } else if (msg.type === 'message') {
+      if (typeof msg.seq === 'number') lastSeq = Math.max(lastSeq, msg.seq);
+      if (seenIds.has(msg.id)) return;          // already shown: ignore duplicate
+      seenIds.add(msg.id);
+      (logs[msg.from] = logs[msg.from] || []).push(msg);
+      if (current === msg.from) {
+        renderLog();
+      } else {
+        unread[msg.from] = (unread[msg.from] || 0) + 1;
+        renderContacts();
+      }
+    }
+    // "pong" needs no handling: lastHeard was already updated above
+  }
+
+  // ---------- drawing the screen ----------
   function renderContacts() {
     const box = document.getElementById('contacts');
     box.innerHTML = '';
-    onlineUsers.filter((u) => u !== me).forEach((u) => {
+    allUsers.filter((u) => u !== me).forEach((u) => {
       const b = document.createElement('button');
-      b.textContent = u;
+      const dot = onlineUsers.includes(u) ? '🟢 ' : '⚪ ';
+      const badge = unread[u] ? ' (' + unread[u] + ')' : '';
+      b.textContent = dot + u + badge;
       if (u === current) b.className = 'active';
-      b.onclick = () => { current = u; renderContacts(); renderLog(); };
+      b.onclick = () => { current = u; unread[u] = 0; renderContacts(); renderLog(); };
       box.appendChild(b);
     });
   }
 
   function renderLog() {
+    if (!current) return;
     const box = document.getElementById('log');
     box.innerHTML = '';
     (logs[current] || []).forEach((m) => {
       const d = document.createElement('div');
       d.className = 'bubble ' + (m.from === me ? 'me' : 'them');
-      d.textContent = m.body;
+      d.textContent = m.body + (m.from === me ? (ackedIds.has(m.id) ? '  ✓' : '  ⏳') : '');
       box.appendChild(d);
     });
     box.scrollTop = box.scrollHeight;
   }
 
+  // ---------- sending ----------
   function sendMessage() {
     const input = document.getElementById('text');
     if (!current || !input.value.trim()) return;
@@ -92,11 +198,18 @@
       from: me, to: current, type: 'message',
       timestamp: Date.now(), body: input.value.trim()
     };
-    ws.send(JSON.stringify(msg));
     (logs[current] = logs[current] || []).push(msg);
+    pending.set(msg.id, msg);                    // stays pending until the server acks it
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }                                            // otherwise it is sent after reconnecting
     input.value = '';
     renderLog();
   }
+
+  document.getElementById('text').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendMessage();
+  });
 </script>
 </body>
 </html>
