@@ -1,21 +1,102 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Echo test</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat</title>
+<style>
+  body { font-family: sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; }
+  #login { padding: 20px; }
+  #chat { display: none; flex: 1; flex-direction: column; padding: 10px; min-height: 0; }
+  #contacts { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
+  #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; }
+  #contacts button.active { background: #0a7cff; color: #fff; }
+  #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 8px; border-radius: 8px; }
+  .bubble { max-width: 75%; margin: 4px 0; padding: 6px 10px; border-radius: 10px; }
+  .me { margin-left: auto; background: #0a7cff; color: #fff; }
+  .them { background: #eee; }
+  #bar { display: flex; gap: 6px; margin-top: 8px; }
+  #text { flex: 1; padding: 10px; font-size: 16px; }
+  button { font-size: 16px; }
+</style>
 </head>
 <body>
-  <h3>Echo test</h3>
-  <input id="msg" placeholder="type something">
-  <button onclick="send()">Send</button>
-  <pre id="out"></pre>
-  <script>
-    const ws = new WebSocket(`ws://${location.host}/ws`);
-    ws.onopen = () => out.textContent += 'connected\n';
-    ws.onmessage = (e) => out.textContent += e.data + '\n';
-    ws.onclose = () => out.textContent += 'disconnected\n';
-    function send() { ws.send(msg.value); }
-  </script>
+  <div id="login">
+    <h3>Enter a username</h3>
+    <input id="name" placeholder="username" style="font-size:16px;padding:8px">
+    <button onclick="login()">Join</button>
+  </div>
+
+  <div id="chat">
+    <div id="contacts"></div>
+    <div id="log">Pick a contact above to start chatting</div>
+    <div id="bar">
+      <input id="text" placeholder="Message">
+      <button onclick="sendMessage()">Send</button>
+    </div>
+  </div>
+
+<script>
+  let ws, me, current = null;
+  let onlineUsers = [];
+  const logs = {};   // contact name -> array of messages (one chat log per contact)
+
+  function login() {
+    me = document.getElementById('name').value.trim();
+    if (!me) return;
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'login', from: me }));
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'users') {
+        onlineUsers = msg.body;
+        renderContacts();
+      } else if (msg.type === 'message') {
+        (logs[msg.from] = logs[msg.from] || []).push(msg);
+        if (current === msg.from) renderLog();
+      }
+    };
+    document.getElementById('login').style.display = 'none';
+    document.getElementById('chat').style.display = 'flex';
+  }
+
+  function renderContacts() {
+    const box = document.getElementById('contacts');
+    box.innerHTML = '';
+    onlineUsers.filter((u) => u !== me).forEach((u) => {
+      const b = document.createElement('button');
+      b.textContent = u;
+      if (u === current) b.className = 'active';
+      b.onclick = () => { current = u; renderContacts(); renderLog(); };
+      box.appendChild(b);
+    });
+  }
+
+  function renderLog() {
+    const box = document.getElementById('log');
+    box.innerHTML = '';
+    (logs[current] || []).forEach((m) => {
+      const d = document.createElement('div');
+      d.className = 'bubble ' + (m.from === me ? 'me' : 'them');
+      d.textContent = m.body;
+      box.appendChild(d);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function sendMessage() {
+    const input = document.getElementById('text');
+    if (!current || !input.value.trim()) return;
+    const msg = {
+      id: Date.now() + '-' + Math.random().toString(36).slice(2),
+      from: me, to: current, type: 'message',
+      timestamp: Date.now(), body: input.value.trim()
+    };
+    ws.send(JSON.stringify(msg));
+    (logs[current] = logs[current] || []).push(msg);
+    input.value = '';
+    renderLog();
+  }
+</script>
 </body>
 </html>
