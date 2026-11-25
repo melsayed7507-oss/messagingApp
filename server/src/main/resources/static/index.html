@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo test</title>
+</head>
+<body>
+  <h3>Echo test</h3>
+  <input id="msg" placeholder="type something">
+  <button onclick="send()">Send</button>
+  <pre id="out"></pre>
+  <script>
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onopen = () => out.textContent += 'connected\n';
+    ws.onmessage = (e) => out.textContent += e.data + '\n';
+    ws.onclose = () => out.textContent += 'disconnected\n';
+    function send() { ws.send(msg.value); }
+  </script>
+</body>
+</html>
