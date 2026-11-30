@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metrics Dashboard</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --blue: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #334155;
+    color: #fff;
+  }
+  .pill.live { background: #059669; }
+  .pill.offline { background: #dc2626; }
+  a.btn {
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .card-value { font-size: 30px; font-weight: 700; margin: 6px 0 4px; }
+  .card-sub { font-size: 13px; color: var(--muted); }
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .dot-json { background: var(--blue); }
+  .dot-bin { background: var(--emerald); }
+  .chart-wrap { margin-top: 10px; }
+  canvas { width: 100%; height: 180px; display: block; background: #0b1220; border-radius: 8px; border: 1px solid var(--border); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .users-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .user-chip {
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    border: 1px solid var(--border);
+    background: #0b1220;
+  }
+  .tag-json { color: var(--blue); font-weight: 700; }
+  .tag-bin { color: var(--emerald); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Real-Time Messaging Metrics</h1>
+      <div class="sub">Phase 5 Live Monitor &bull; Uptime: <span id="uptime">0s</span> &bull; Updated: <span id="updated">-</span></div>
+    </div>
+    <div class="header-right">
+      <span id="stream-badge" class="pill">CONNECTING...</span>
+      <a class="btn" href="/">Back to Chat</a>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="card">
+      <div class="card-title">Active Connections</div>
+      <div class="card-value" id="kpi-conn">0</div>
+      <div class="card-sub" id="kpi-conn-sub">P1 JSON: 0 &bull; P2 Binary: 0</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Messages / sec</div>
+      <div class="card-value" id="kpi-mps">0</div>
+      <div class="card-sub" id="kpi-mps-sub">Peak: 0/s</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Total Messages</div>
+      <div class="card-value" id="kpi-total">0</div>
+      <div class="card-sub" id="kpi-total-sub">Acks: 0 &bull; Replayed: 0 &bull; Dupes: 0</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Average Latency</div>
+      <div class="card-value" id="kpi-lat">0.00 ms</div>
+      <div class="card-sub" id="kpi-lat-sub">Ping RTT: 0.00 ms &bull; Server: 0.00 ms</div>
+    </div>
+  </section>
+
+  <section class="two-col">
+    <div class="card">
+      <div class="card-title">Throughput (Last 60 Seconds)</div>
+      <div class="chart-wrap">
+        <canvas id="rate-chart" width="600" height="180"></canvas>
+      </div>
+      <div class="legend">
+        <span><span class="dot dot-json"></span>Protocol 1: JSON (/ws)</span>
+        <span><span class="dot dot-bin"></span>Protocol 2: CHATBIN (/ws-bin)</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Per-Protocol Breakdown</div>
+      <table>
+        <thead>
+          <tr>
+            <th>Protocol</th>
+            <th class="num">Conns</th>
+            <th class="num">Msgs (In/Out)</th>
+            <th class="num">Bytes</th>
+            <th class="num">Avg B/Msg</th>
+            <th class="num">Avg RTT</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="dot dot-json"></span>JSON</td>
+            <td class="num" id="p1-conn">0</td>
+            <td class="num" id="p1-msgs">0 / 0</td>
+            <td class="num" id="p1-bytes">0</td>
+            <td class="num" id="p1-avgb">0.0</td>
+            <td class="num" id="p1-rtt">-</td>
+          </tr>
+          <tr>
+            <td><span class="dot dot-bin"></span>CHATBIN</td>
+            <td class="num" id="p2-conn">0</td>
+            <td class="num" id="p2-msgs">0 / 0</td>
+            <td class="num" id="p2-bytes">0</td>
+            <td class="num" id="p2-avgb">0.0</td>
+            <td class="num" id="p2-rtt">-</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="card-sub" style="margin-top:10px;" id="latency-detail">
+        Client Msg Ack RTT min/max: - &bull; Protocol errors: 0
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title">Connected Users & Active Protocol</div>
+    <div class="users-list" id="users-list">
+      <span class="card-sub">No active users logged in</span>
+    </div>
+  </section>
+</div>
+
+<script>
+  let ws = null;
+  let reconnectTimer = null;
+
+  function connectMetrics() {
+    clearTimeout(reconnectTimer);
+    const badge = document.getElementById('stream-badge');
+    badge.textContent = 'CONNECTING...';
+    badge.className = 'pill';
+
+    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const sock = new WebSocket(`${scheme}//${location.host}/ws-metrics`);
+    ws = sock;
+
+    sock.onopen = () => {
+      if (sock !== ws) return;
+      badge.textContent = 'LIVE';
+      badge.className = 'pill live';
+    };
+    sock.onmessage = (e) => {
+      if (sock !== ws) return;
+      render(JSON.parse(e.data));
+    };
+    sock.onclose = () => {
+      if (sock !== ws) return;
+      badge.textContent = 'RECONNECTING...';
+      badge.className = 'pill offline';
+      reconnectTimer = setTimeout(connectMetrics, 2000);
+    };
+    sock.onerror = () => {};
+  }
+
+  function render(data) {
+    const p1 = data.protocols.json;
+    const p2 = data.protocols.binary;
+    const lat = data.latency;
+
+    document.getElementById('uptime').textContent = data.uptimeSeconds + 's';
+    document.getElementById('updated').textContent = new Date().toLocaleTimeString();
+
+    document.getElementById('kpi-conn').textContent = data.activeConnections;
+    document.getElementById('kpi-conn-sub').textContent =
+      `P1 JSON: ${p1.activeConnections} \u2022 P2 Binary: ${p2.activeConnections}`;
+
+    document.getElementById('kpi-mps').textContent = data.messagesPerSecond;
+    document.getElementById('kpi-mps-sub').textContent = `Peak: ${data.peakMessagesPerSecond}/s`;
+
+    document.getElementById('kpi-total').textContent = data.totalMessages;
+    document.getElementById('kpi-total-sub').textContent =
+      `Acks: ${data.totalAcks} \u2022 Replayed: ${data.totalReplayed} \u2022 Dupes: ${data.totalDuplicatesIgnored}`;
+
+    const primaryAvg = lat.clientMsgRtt.count > 0
+      ? lat.clientMsgRtt.avgMs
+      : (lat.clientPingRtt.count > 0 ? lat.clientPingRtt.avgMs : lat.serverProcessing.avgMs);
+    document.getElementById('kpi-lat').textContent = primaryAvg.toFixed(2) + ' ms';
+    document.getElementById('kpi-lat-sub').textContent =
+      `Ping RTT: ${lat.clientPingRtt.avgMs.toFixed(2)} ms \u2022 Server: ${lat.serverProcessing.avgMs.toFixed(2)} ms`;
+
+    document.getElementById('p1-conn').textContent = p1.activeConnections;
+    document.getElementById('p1-msgs').textContent = `${p1.messagesIn} / ${p1.messagesOut}`;
+    document.getElementById('p1-bytes').textContent = p1.totalBytes;
+    document.getElementById('p1-avgb').textContent = p1.avgBytesPerMessage.toFixed(1);
+    document.getElementById('p1-rtt').textContent = p1.msgRtt.count > 0 ? p1.msgRtt.avgMs.toFixed(2) + ' ms' : '-';
+
+    document.getElementById('p2-conn').textContent = p2.activeConnections;
+    document.getElementById('p2-msgs').textContent = `${p2.messagesIn} / ${p2.messagesOut}`;
+    document.getElementById('p2-bytes').textContent = p2.totalBytes;
+    document.getElementById('p2-avgb').textContent = p2.avgBytesPerMessage.toFixed(1);
+    document.getElementById('p2-rtt').textContent = p2.msgRtt.count > 0 ? p2.msgRtt.avgMs.toFixed(2) + ' ms' : '-';
+
+    const rttRange = lat.clientMsgRtt.count > 0
+      ? `${lat.clientMsgRtt.minMs.toFixed(2)} / ${lat.clientMsgRtt.maxMs.toFixed(2)} ms (n=${lat.clientMsgRtt.count})`
+      : 'awaiting samples';
+    document.getElementById('latency-detail').textContent =
+      `Client Msg Ack RTT min/max: ${rttRange} \u2022 Protocol errors: ${data.protocolErrors}`;
+
+    renderUsers(data.activeUsers || {});
+    drawChart(data.history || []);
+  }
+
+  function renderUsers(activeUsers) {
+    const box = document.getElementById('users-list');
+    box.innerHTML = '';
+    const names = Object.keys(activeUsers);
+    if (names.length === 0) {
+      const span = document.createElement('span');
+      span.className = 'card-sub';
+      span.textContent = 'No active users logged in';
+      box.appendChild(span);
+      return;
+    }
+    names.forEach((name) => {
+      const chip = document.createElement('span');
+      chip.className = 'user-chip';
+      const proto = activeUsers[name];
+      const nameNode = document.createTextNode(name + ' \u2192 ');
+      const tag = document.createElement('span');
+      tag.className = proto === 'BINARY' ? 'tag-bin' : 'tag-json';
+      tag.textContent = proto === 'BINARY' ? 'P2: Binary' : 'P1: JSON';
+      chip.appendChild(nameNode);
+      chip.appendChild(tag);
+      box.appendChild(chip);
+    });
+  }
+
+  function drawChart(history) {
+    const canvas = document.getElementById('rate-chart');
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 32, padR = 10, padT = 12, padB = 22;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    let maxVal = 4;
+    for (const pt of history) {
+      if (pt.total > maxVal) maxVal = pt.total;
+    }
+
+    // Horizontal grid lines
+    ctx.strokeStyle = '#1e293b';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + (plotH * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+      const label = Math.round(maxVal * (1 - i / 4));
+      ctx.fillText(String(label), 6, y + 4);
+    }
+
+    if (history.length === 0) return;
+    const barSlot = plotW / history.length;
+    const barW = Math.max(2, barSlot * 0.72);
+
+    history.forEach((pt, idx) => {
+      const x = padL + idx * barSlot + (barSlot - barW) / 2;
+      const jsonH = (pt.json / maxVal) * plotH;
+      const binH = (pt.binary / maxVal) * plotH;
+
+      // Stack JSON (blue) at bottom, Binary (emerald) on top
+      if (jsonH > 0) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(x, padT + plotH - jsonH, barW, jsonH);
+      }
+      if (binH > 0) {
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(x, padT + plotH - jsonH - binH, barW, binH);
+      }
+    });
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('-60s', padL, h - 6);
+    ctx.fillText('now', w - padR - 24, h - 6);
+  }
+
+  fetch('/api/metrics').then((r) => r.json()).then(render).catch(() => {});
+  connectMetrics();
+</script>
+</body>
+</html>

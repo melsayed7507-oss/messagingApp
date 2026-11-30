@@ -18,8 +18,17 @@ Every message is JSON:
     { "id": "...", "from": "ali", "to": "sara", "type": "message", "timestamp": 1700000000000, "body": "hello" }
 
 ## Application-layer protocols
-1. Protocol 1: JSON over WebSocket
-2. Protocol 2: (to be decided)
+1. Protocol 1: JSON over WebSocket (`/ws`)
+2. Protocol 2: `CHATBIN v1` — Custom binary framing protocol over WebSocket (`/ws-bin`)
+
+See [docs/protocols.md](docs/protocols.md) for wire format, encapsulation rules, and comparison notes.
+
+## Endpoints
+- `/` — Mobile-friendly chat client with live Protocol 1 / Protocol 2 toggle
+- `/ws` — WebSocket endpoint for Protocol 1 (JSON)
+- `/ws-bin` — WebSocket endpoint for Protocol 2 (`CHATBIN v1` binary)
+- `/metrics` — Live metrics dashboard (streamed over `/ws-metrics`)
+- `/api/metrics` — Current server metrics snapshot (JSON)
 
 ## Additional features
 1. (to be decided)

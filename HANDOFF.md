@@ -15,3 +15,14 @@
 - How to run: cd server, then .\mvnw spring-boot:run, then open http://<laptop-ip>:8080 on a phone
 - Message types: login {from, lastSeen}, message {id, from, to, timestamp, body, seq added by server}, ack {id}, users {online, all}, ping and pong
 - Tests done: recipient offline then returns (5 messages, once each), sender offline then returns (3 messages, once each), disconnect mid-send
+
+## Phase 4
+- What works: Protocol 2 (`CHATBIN v1` custom binary protocol with 10-byte header, length-prefixed UTF-8 fields, 64-bit seq/timestamp, and CRC-16/CCITT-FALSE trailer) on `/ws-bin` alongside Protocol 1 (JSON) on `/ws`; protocol-agnostic `ChatService` + `ProtocolCodec` allow simultaneous mixed-protocol chat (JSON <-> Binary); live protocol toggle in `index.html` preserves `lastSeq`, `pending`, and `seenIds` so switching mid-chat loses or duplicates nothing; protocol documentation added in `docs/protocols.md`
+- What's missing: persistent database storage (Phase 6), additional features (Phase 6–7)
+- How to run: `cd server`, then `.\mvnw spring-boot:run`, open `http://<laptop-ip>:8080` and switch between `P1: JSON` and `P2: Binary`
+
+## Phase 5
+- What works: `MetricsService` tracks active chat connections (total and per-protocol, excluding `/ws-metrics` observers), sliding 1-second messages/sec + peak rate + 60s history, total messages/acks/replays/duplicates/errors, per-protocol message & wire-byte counts, server processing time, and single-clock client-reported RTT (message ack RTT & heartbeat ping RTT); live `/metrics` dashboard (`metrics.html` fed by `/ws-metrics`) and `GET /api/metrics` JSON endpoint
+- What's missing: Phase 6–8 features and automated multi-client performance scripts in `tests/`
+- How to run: open `http://<laptop-ip>:8080/metrics` while two clients chat on `http://<laptop-ip>:8080`
+- Tests done: `BinaryProtocolCodecTest` (all 6 opcodes round-trip, Unicode, size comparison, CRC/magic/version/truncation rejection) and `MultiProtocolAndMetricsIntegrationTest` (cross-protocol chat, offline replay across protocols, dedupe, `/api/metrics`, `/ws-metrics`, `/metrics`)
