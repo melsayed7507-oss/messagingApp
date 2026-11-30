@@ -5,43 +5,270 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chat</title>
 <style>
-  body { font-family: sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; }
-  #login { padding: 20px; }
-  #chat { display: none; flex: 1; flex-direction: column; padding: 10px; min-height: 0; }
-  #status { font-size: 13px; padding: 4px 8px; border-radius: 6px; color: #fff; background: #e0a800; margin-bottom: 6px; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; background: #fafafa; color: #111; }
+  #login { padding: 24px 16px; max-width: 420px; width: 100%; margin: 24px auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; }
+  #login h3 { margin-top: 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  #name { flex: 1; font-size: 16px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
+  .primary-btn { font-size: 16px; padding: 10px 16px; border: none; border-radius: 8px; background: #0a7cff; color: #fff; cursor: pointer; }
+  .proto-switch { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; background: #f3f4f6; }
+  .proto-switch button { font-size: 13px; padding: 6px 10px; border: none; background: transparent; color: #374151; cursor: pointer; font-weight: 600; }
+  .proto-switch button.active { background: #0a7cff; color: #fff; }
+  #chat { display: none; flex: 1; flex-direction: column; padding: 10px; min-height: 0; max-width: 820px; width: 100%; margin: 0 auto; }
+  .topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .topbar-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .metrics-link { font-size: 13px; color: #0a7cff; text-decoration: none; padding: 5px 10px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; font-weight: 600; }
+  #status { font-size: 13px; padding: 6px 10px; border-radius: 6px; color: #fff; background: #e0a800; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   #contacts { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
-  #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; white-space: nowrap; }
-  #contacts button.active { background: #0a7cff; color: #fff; }
-  #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 8px; border-radius: 8px; }
-  .bubble { max-width: 75%; margin: 4px 0; padding: 6px 10px; border-radius: 10px; }
+  #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; white-space: nowrap; font-size: 15px; cursor: pointer; }
+  #contacts button.active { background: #0a7cff; color: #fff; border-color: #0a7cff; }
+  #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 8px; background: #fff; }
+  .bubble { max-width: 78%; margin: 5px 0; padding: 8px 12px; border-radius: 12px; word-break: break-word; }
   .me { margin-left: auto; background: #0a7cff; color: #fff; }
-  .them { background: #eee; }
+  .them { background: #eee; color: #111; }
   #bar { display: flex; gap: 6px; margin-top: 8px; }
-  #text { flex: 1; padding: 10px; font-size: 16px; }
+  #text { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
   button { font-size: 16px; }
 </style>
 </head>
 <body>
   <div id="login">
-    <h3>Enter a username</h3>
-    <input id="name" placeholder="username" style="font-size:16px;padding:8px">
-    <button onclick="login()">Join</button>
+    <h3>Join Real-Time Chat</h3>
+    <div style="margin-bottom: 12px;">
+      <div style="font-size:13px;color:#555;margin-bottom:6px;">Application-Layer Protocol</div>
+      <div class="proto-switch" id="login-proto-switch">
+        <button type="button" data-proto="json" class="active" onclick="selectProtocol('json')">P1: JSON</button>
+        <button type="button" data-proto="binary" onclick="selectProtocol('binary')">P2: Binary (CHATBIN)</button>
+      </div>
+    </div>
+    <div class="row">
+      <input id="name" placeholder="username">
+      <button class="primary-btn" onclick="login()">Join</button>
+    </div>
+    <div style="margin-top: 12px;">
+      <a class="metrics-link" href="/metrics" target="_blank">Open Live /metrics Dashboard</a>
+    </div>
   </div>
 
   <div id="chat">
-    <div id="status">connecting...</div>
+    <div class="topbar">
+      <strong id="me-label"></strong>
+      <div class="topbar-right">
+        <div class="proto-switch" id="chat-proto-switch" title="Switch application-layer protocol live">
+          <button type="button" data-proto="json" class="active" onclick="switchProtocol('json')">P1: JSON</button>
+          <button type="button" data-proto="binary" onclick="switchProtocol('binary')">P2: Binary</button>
+        </div>
+        <a class="metrics-link" href="/metrics" target="_blank">/metrics</a>
+      </div>
+    </div>
+    <div id="status">
+      <span id="status-text">connecting...</span>
+      <span id="status-meta"></span>
+    </div>
     <div id="contacts"></div>
     <div id="log">Pick a contact above to start chatting</div>
     <div id="bar">
       <input id="text" placeholder="Message">
-      <button onclick="sendMessage()">Send</button>
+      <button class="primary-btn" onclick="sendMessage()">Send</button>
     </div>
   </div>
 
 <script>
+  // ---------- Protocol 2 (CHATBIN v1) Codec ----------
+  const ChatBinCodec = (() => {
+    const MAGIC = 0x4348;
+    const VERSION = 0x01;
+    const HEADER_SIZE = 10;
+    const TRAILER_SIZE = 2;
+    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6 };
+    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong' };
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    function crc16Ccitt(bytes, offset, length) {
+      let crc = 0xFFFF;
+      for (let i = offset; i < offset + length; i++) {
+        crc ^= (bytes[i] & 0xFF) << 8;
+        for (let bit = 0; bit < 8; bit++) {
+          crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xFFFF) : ((crc << 1) & 0xFFFF);
+        }
+      }
+      return crc;
+    }
+
+    function encodeStr16(chunks, str) {
+      const utf8 = encoder.encode(str == null ? '' : String(str));
+      if (utf8.length > 65535) throw new Error('String exceeds 65535 bytes');
+      const lenBuf = new Uint8Array(2);
+      new DataView(lenBuf.buffer).setUint16(0, utf8.length, false);
+      chunks.push(lenBuf, utf8);
+    }
+
+    function encodeInt64(chunks, val) {
+      const buf = new Uint8Array(8);
+      new DataView(buf.buffer).setBigInt64(0, BigInt(Math.trunc(val || 0)), false);
+      chunks.push(buf);
+    }
+
+    function encodeFloat64(chunks, val) {
+      const buf = new Uint8Array(8);
+      new DataView(buf.buffer).setFloat64(0, val == null ? -1 : Number(val), false);
+      chunks.push(buf);
+    }
+
+    function encodeStrList(chunks, list) {
+      const arr = Array.isArray(list) ? list : [];
+      const countBuf = new Uint8Array(2);
+      new DataView(countBuf.buffer).setUint16(0, arr.length, false);
+      chunks.push(countBuf);
+      for (const item of arr) encodeStr16(chunks, item);
+    }
+
+    function encode(packet) {
+      const opcode = OP[packet.type];
+      if (!opcode) throw new Error('Unknown packet type: ' + packet.type);
+      const chunks = [];
+      switch (packet.type) {
+        case 'login':
+          encodeStr16(chunks, packet.from);
+          encodeInt64(chunks, packet.lastSeen || 0);
+          break;
+        case 'message':
+          encodeStr16(chunks, packet.id);
+          encodeStr16(chunks, packet.from);
+          encodeStr16(chunks, packet.to);
+          encodeInt64(chunks, packet.timestamp || 0);
+          encodeInt64(chunks, packet.seq || 0);
+          encodeStr16(chunks, packet.body);
+          break;
+        case 'ack':
+          encodeStr16(chunks, packet.id);
+          break;
+        case 'users':
+          encodeStrList(chunks, packet.online);
+          encodeStrList(chunks, packet.all);
+          break;
+        case 'ping':
+          encodeInt64(chunks, packet.ts || 0);
+          encodeFloat64(chunks, packet.lastMsgRttMs != null ? packet.lastMsgRttMs : -1);
+          encodeFloat64(chunks, packet.lastPingRttMs != null ? packet.lastPingRttMs : -1);
+          break;
+        case 'pong':
+          encodeInt64(chunks, packet.ts || 0);
+          break;
+      }
+
+      const payloadLen = chunks.reduce((acc, c) => acc + c.length, 0);
+      const frame = new Uint8Array(HEADER_SIZE + payloadLen + TRAILER_SIZE);
+      const view = new DataView(frame.buffer);
+      view.setUint16(0, MAGIC, false);
+      view.setUint8(2, VERSION);
+      view.setUint8(3, opcode);
+      view.setUint8(4, 0);
+      view.setUint8(5, 0);
+      view.setUint32(6, payloadLen, false);
+
+      let offset = HEADER_SIZE;
+      for (const c of chunks) {
+        frame.set(c, offset);
+        offset += c.length;
+      }
+
+      const crc = crc16Ccitt(frame, 0, HEADER_SIZE + payloadLen);
+      view.setUint16(HEADER_SIZE + payloadLen, crc, false);
+      return frame.buffer;
+    }
+
+    function decode(arrayBuffer) {
+      const bytes = new Uint8Array(arrayBuffer);
+      if (bytes.length < HEADER_SIZE + TRAILER_SIZE) throw new Error('CHATBIN frame too short');
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (view.getUint16(0, false) !== MAGIC) throw new Error('Invalid CHATBIN magic');
+      if (view.getUint8(2) !== VERSION) throw new Error('Unsupported CHATBIN version');
+      const opcode = view.getUint8(3);
+      const type = OP_TO_TYPE[opcode];
+      if (!type) throw new Error('Unknown CHATBIN opcode: ' + opcode);
+
+      const payloadLen = view.getUint32(6, false);
+      if (bytes.length !== HEADER_SIZE + payloadLen + TRAILER_SIZE) throw new Error('CHATBIN length mismatch');
+
+      const expectedCrc = view.getUint16(HEADER_SIZE + payloadLen, false);
+      const actualCrc = crc16Ccitt(bytes, 0, HEADER_SIZE + payloadLen);
+      if (expectedCrc !== actualCrc) throw new Error('CHATBIN CRC mismatch');
+
+      let pos = HEADER_SIZE;
+      const end = HEADER_SIZE + payloadLen;
+      const readStr16 = () => {
+        if (pos + 2 > end) throw new Error('Truncated str16');
+        const len = view.getUint16(pos, false);
+        pos += 2;
+        if (pos + len > end) throw new Error('Truncated str16 body');
+        const s = decoder.decode(bytes.subarray(pos, pos + len));
+        pos += len;
+        return s;
+      };
+      const readInt64 = () => {
+        if (pos + 8 > end) throw new Error('Truncated int64');
+        const v = Number(view.getBigInt64(pos, false));
+        pos += 8;
+        return v;
+      };
+      const readFloat64 = () => {
+        if (pos + 8 > end) throw new Error('Truncated float64');
+        const v = view.getFloat64(pos, false);
+        pos += 8;
+        return v;
+      };
+      const readStrList = () => {
+        if (pos + 2 > end) throw new Error('Truncated list count');
+        const count = view.getUint16(pos, false);
+        pos += 2;
+        const arr = [];
+        for (let i = 0; i < count; i++) arr.push(readStr16());
+        return arr;
+      };
+
+      const msg = { type };
+      switch (type) {
+        case 'login':
+          msg.from = readStr16();
+          msg.lastSeen = readInt64();
+          break;
+        case 'message':
+          msg.id = readStr16();
+          msg.from = readStr16();
+          msg.to = readStr16();
+          msg.timestamp = readInt64();
+          msg.seq = readInt64();
+          msg.body = readStr16();
+          break;
+        case 'ack':
+          msg.id = readStr16();
+          break;
+        case 'users':
+          msg.online = readStrList();
+          msg.all = readStrList();
+          break;
+        case 'ping':
+          msg.ts = readInt64();
+          msg.lastMsgRttMs = readFloat64();
+          msg.lastPingRttMs = readFloat64();
+          break;
+        case 'pong':
+          msg.ts = readInt64();
+          break;
+      }
+      return msg;
+    }
+
+    return { encode, decode };
+  })();
+
   // ---------- state ----------
+  let protocol = 'json';                // 'json' (/ws) or 'binary' (/ws-bin)
   let ws = null, me = null, current = null;
-  let reconnectTimer = null, attempts = 0, lastHeard = 0, connectStart = 0;
+  let reconnectTimer = null, heartbeatTimer = null, attempts = 0, lastHeard = 0, connectStart = 0;
   let lastSeq = 0;                      // highest server sequence number we have processed
   let allUsers = [], onlineUsers = [];
   const logs = {};                      // contact name -> messages (one chat log per contact)
@@ -50,14 +277,67 @@
   const ackedIds = new Set();           // ids of my messages the server has confirmed
   const pending = new Map();            // id -> my messages not yet acked (resent after reconnect)
 
+  // Single-clock RTT tracking (performance.now)
+  const sendTimes = new Map();          // message id -> performance.now()
+  const pingTimes = new Map();          // ping ts -> performance.now()
+  let lastMeasuredRttMs = null;
+  let pendingReportMsgRtt = -1;
+  let pendingReportPingRtt = -1;
+
+  function selectProtocol(next) {
+    protocol = next;
+    syncProtocolButtons();
+  }
+
+  function syncProtocolButtons() {
+    document.querySelectorAll('.proto-switch button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.proto === protocol);
+    });
+    updateStatusMeta();
+  }
+
+  function switchProtocol(next) {
+    if (next === protocol) return;
+    protocol = next;
+    syncProtocolButtons();
+    if (!me) return;
+
+    // Intentionally close current socket without triggering backoff error state
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    attempts = 0;
+    const old = ws;
+    ws = null;
+    if (old) { try { old.close(); } catch (e) {} }
+    connect();
+  }
+
+  function encodePacket(packet) {
+    return protocol === 'binary' ? ChatBinCodec.encode(packet) : JSON.stringify(packet);
+  }
+
+  function decodePacket(data) {
+    if (typeof data === 'string') return JSON.parse(data);
+    return ChatBinCodec.decode(data);
+  }
+
+  function sendPacket(sock, packet) {
+    if (packet.type === 'message') {
+      sendTimes.set(packet.id, performance.now());
+    }
+    sock.send(encodePacket(packet));
+  }
+
   // ---------- login ----------
   function login() {
     me = document.getElementById('name').value.trim();
     if (!me) return;
+    document.getElementById('me-label').textContent = 'User: ' + me;
     document.getElementById('login').style.display = 'none';
     document.getElementById('chat').style.display = 'flex';
+    syncProtocolButtons();
     connect();
-    setInterval(heartbeat, 4000);
+    if (!heartbeatTimer) heartbeatTimer = setInterval(heartbeat, 4000);
   }
 
   // ---------- connection handling ----------
@@ -66,7 +346,11 @@
     reconnectTimer = null;
     setStatus('connecting...', '#e0a800');
     connectStart = Date.now();
-    const sock = new WebSocket(`ws://${location.host}/ws`);
+
+    const wsScheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const path = protocol === 'binary' ? '/ws-bin' : '/ws';
+    const sock = new WebSocket(`${wsScheme}//${location.host}${path}`);
+    if (protocol === 'binary') sock.binaryType = 'arraybuffer';
     ws = sock;
 
     sock.onopen = () => {
@@ -75,11 +359,18 @@
       lastHeard = Date.now();
       setStatus('connected', '#2e9e4f');
       // 1) log in and tell the server the last message we processed, so it replays what we missed
-      sock.send(JSON.stringify({ type: 'login', from: me, lastSeen: lastSeq }));
+      sendPacket(sock, { type: 'login', from: me, lastSeen: lastSeq });
       // 2) resend every message the server has not acknowledged yet
-      pending.forEach((m) => sock.send(JSON.stringify(m)));
+      pending.forEach((m) => sendPacket(sock, m));
     };
-    sock.onmessage = (e) => { if (sock === ws) handle(JSON.parse(e.data)); };
+    sock.onmessage = (e) => {
+      if (sock !== ws) return;
+      try {
+        handle(decodePacket(e.data));
+      } catch (err) {
+        console.error('Protocol decode error:', err);
+      }
+    };
     sock.onclose = () => { if (sock === ws) scheduleReconnect(); };
     sock.onerror = () => {};
   }
@@ -106,12 +397,25 @@
     connect();
   }
 
-  // Every 4s: ping the server. If it has been silent for 10s, the link is dead.
+  // Every 4s: ping the server with latest single-clock RTT stats. If silent for 10s, link is dead.
   function heartbeat() {
     if (!ws) return;
     if (ws.readyState === WebSocket.OPEN) {
       if (Date.now() - lastHeard > 10000) { dropAndReconnect(); return; }
-      ws.send(JSON.stringify({ type: 'ping' }));
+      const ts = Date.now();
+      pingTimes.set(ts, performance.now());
+      if (pingTimes.size > 20) {
+        const oldest = pingTimes.keys().next().value;
+        pingTimes.delete(oldest);
+      }
+      sendPacket(ws, {
+        type: 'ping',
+        ts,
+        lastMsgRttMs: pendingReportMsgRtt,
+        lastPingRttMs: pendingReportPingRtt
+      });
+      pendingReportMsgRtt = -1;
+      pendingReportPingRtt = -1;
     } else if (ws.readyState === WebSocket.CONNECTING && Date.now() - connectStart > 8000) {
       dropAndReconnect();
     }
@@ -126,9 +430,17 @@
   });
 
   function setStatus(text, color) {
-    const s = document.getElementById('status');
-    s.textContent = text;
-    s.style.background = color;
+    document.getElementById('status-text').textContent = text;
+    document.getElementById('status').style.background = color;
+    updateStatusMeta();
+  }
+
+  function updateStatusMeta() {
+    const el = document.getElementById('status-meta');
+    if (!el) return;
+    const protoLabel = protocol === 'binary' ? 'P2: CHATBIN (/ws-bin)' : 'P1: JSON (/ws)';
+    const rttLabel = lastMeasuredRttMs != null ? ' • RTT ' + lastMeasuredRttMs.toFixed(1) + ' ms' : '';
+    el.textContent = protoLabel + rttLabel;
   }
 
   // ---------- incoming messages ----------
@@ -141,10 +453,27 @@
       renderContacts();
 
     } else if (msg.type === 'ack') {
-      // the server stored my message: stop resending it and show the tick
+      if (sendTimes.has(msg.id)) {
+        const rtt = performance.now() - sendTimes.get(msg.id);
+        sendTimes.delete(msg.id);
+        lastMeasuredRttMs = rtt;
+        pendingReportMsgRtt = rtt;
+        updateStatusMeta();
+      }
       pending.delete(msg.id);
       ackedIds.add(msg.id);
       renderLog();
+
+    } else if (msg.type === 'pong') {
+      if (msg.ts && pingTimes.has(msg.ts)) {
+        const rtt = performance.now() - pingTimes.get(msg.ts);
+        pingTimes.delete(msg.ts);
+        pendingReportPingRtt = rtt;
+        if (lastMeasuredRttMs == null) {
+          lastMeasuredRttMs = rtt;
+          updateStatusMeta();
+        }
+      }
 
     } else if (msg.type === 'message') {
       if (typeof msg.seq === 'number') lastSeq = Math.max(lastSeq, msg.seq);
@@ -158,7 +487,6 @@
         renderContacts();
       }
     }
-    // "pong" needs no handling: lastHeard was already updated above
   }
 
   // ---------- drawing the screen ----------
@@ -201,12 +529,15 @@
     (logs[current] = logs[current] || []).push(msg);
     pending.set(msg.id, msg);                    // stays pending until the server acks it
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      sendPacket(ws, msg);
     }                                            // otherwise it is sent after reconnecting
     input.value = '';
     renderLog();
   }
 
+  document.getElementById('name').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') login();
+  });
   document.getElementById('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') sendMessage();
   });
