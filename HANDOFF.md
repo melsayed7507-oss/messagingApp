@@ -26,3 +26,9 @@
 - What's missing: Phase 6–8 features and automated multi-client performance scripts in `tests/`
 - How to run: open `http://<laptop-ip>:8080/metrics` while two clients chat on `http://<laptop-ip>:8080`
 - Tests done: `BinaryProtocolCodecTest` (all 6 opcodes round-trip, Unicode, size comparison, CRC/magic/version/truncation rejection) and `MultiProtocolAndMetricsIntegrationTest` (cross-protocol chat, offline replay across protocols, dedupe, `/api/metrics`, `/ws-metrics`, `/metrics`)
+
+## Phase 6
+- What works: User registration & login (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`) with salted PBKDF2-HMAC-SHA256 password hashing and Bearer session tokens; persistent SQLite storage (`DatabaseService` in WAL mode, `users` + `messages` tables with DB-level `UNIQUE(sender, msg_id)` dedupe and monotonic per-recipient `seq` surviving server restarts); `GET /api/history` loads full sent+received history on login from any device; multi-device session sync in `ChatService` (same account logged in on 2+ devices receives live messages and sent-message sync simultaneously); audit fixes (symmetric JS `CHATBIN` trailing-byte validation, `handleTransportError` cleanup, `docs/network-setup.md`)
+- What's missing: Phase 7 (Additional Feature 2 — teammate's phase), Phase 8 (performance benchmarks), Phase 9 (3-page PDF report)
+- How to run: `cd server`, then `.\mvnw spring-boot:run`, open `http://<laptop-ip>:8080`, register an account, send messages, then log in with the same account from a second browser/phone to verify synced history
+- Tests done: `AuthAndPersistenceIntegrationTest` (register, duplicate 409, hashed password check, bad login 401, unauth history 401, simultaneous multi-device live sync, 3rd-device full history retrieval) + all existing Phase 1–5 tests pass

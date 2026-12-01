@@ -6,6 +6,8 @@ import com.team.chat.protocol.JsonProtocolCodec;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.TextMessage;
 import tools.jackson.databind.ObjectMapper;
@@ -17,6 +19,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -31,6 +35,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class MultiProtocolAndMetricsIntegrationTest {
+
+    @DynamicPropertySource
+    static void registerDbPath(DynamicPropertyRegistry registry) throws Exception {
+        Path tempDb = Files.createTempFile("chat-multiprotocol-test-", ".db");
+        tempDb.toFile().deleteOnExit();
+        registry.add("chat.db.path", () -> tempDb.toAbsolutePath().toString());
+    }
 
     @LocalServerPort
     private int port;
