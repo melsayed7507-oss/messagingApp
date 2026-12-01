@@ -32,3 +32,8 @@
 - What's missing: Phase 7 (Additional Feature 2 — teammate's phase), Phase 8 (performance benchmarks), Phase 9 (3-page PDF report)
 - How to run: `cd server`, then `.\mvnw spring-boot:run`, open `http://<laptop-ip>:8080`, register an account, send messages, then log in with the same account from a second browser/phone to verify synced history
 - Tests done: `AuthAndPersistenceIntegrationTest` (register, duplicate 409, hashed password check, bad login 401, unauth history 401, simultaneous multi-device live sync, 3rd-device full history retrieval) + all existing Phase 1–5 tests pass
+
+## Phase 8
+- What works: Zero-dependency Java 21 performance benchmark suite in `tests/BenchmarkRunner.java` + usage guide in `tests/README.md`; measures single-clock latency (50 msgs, avg/min/max/p95), Protocol 1 (JSON) vs Protocol 2 (`CHATBIN v1`) latency & wire-size overhead (short & medium payloads), scalability (2, 10, 25, 50 concurrent connections), Phase 6 SQLite auth/history scaling (10/50/200 messages), and Plaintext vs AES-256-GCM encryption comparison; includes `--mode wifi --label near|far` for Wi-Fi proximity testing; exports Markdown & CSV to `tests/results/`
+- What's missing: Re-run `--mode wifi` on two physical devices (near vs far from AP) and re-run once Phase 7 is merged into `main`
+- How to run: Start server (`cd server; .\mvnw spring-boot:run`), then run `java tests/BenchmarkRunner.java --host localhost --port 8080 --count 50`
