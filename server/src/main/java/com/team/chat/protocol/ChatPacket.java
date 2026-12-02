@@ -49,6 +49,15 @@ public class ChatPacket {
         return p;
     }
 
+    public static ChatPacket signal(String from, String to, String body) {
+        ChatPacket p = new ChatPacket();
+        p.setType("signal");
+        p.setFrom(from);
+        p.setTo(to);
+        p.setBody(body);
+        return p;
+    }
+
     /**
      * Returns an independent copy of this chat message with the canonical sender and sequence number.
      */

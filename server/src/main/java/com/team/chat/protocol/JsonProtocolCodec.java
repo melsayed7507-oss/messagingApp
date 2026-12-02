@@ -111,6 +111,12 @@ public class JsonProtocolCodec implements ProtocolCodec {
                     out.put("ts", packet.getClientTs());
                 }
             }
+            case "signal" -> {
+                out.put("type", "signal");
+                out.put("from", nonNull(packet.getFrom()));
+                out.put("to", nonNull(packet.getTo()));
+                out.put("body", nonNull(packet.getBody()));
+            }
             default -> throw new ProtocolException("Unsupported packet type: " + type);
         }
         try {

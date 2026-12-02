@@ -33,8 +33,16 @@
   #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 8px; background: #fff; }
   .bubble { max-width: 78%; margin: 5px 0; padding: 8px 12px; border-radius: 12px; word-break: break-word; }
   .me { margin-left: auto; background: #0a7cff; color: #fff; }
+  .me.p2p-msg { background: #7c3aed; }
   .them { background: #eee; color: #111; }
-  .meta { font-size: 11px; opacity: 0.72; margin-top: 3px; text-align: right; }
+  .them.p2p-msg { background: #ede9fe; border: 1px solid #c4b5fd; }
+  .meta { font-size: 11px; opacity: 0.78; margin-top: 3px; text-align: right; }
+  #p2p-bar { display: none; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #f5f3ff; border: 1px solid #c4b5fd; color: #4c1d95; margin-bottom: 6px; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  #p2p-bar .p2p-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .p2p-btn { font-size: 12px; padding: 5px 10px; border: 1px solid #8b5cf6; border-radius: 6px; background: #7c3aed; color: #fff; cursor: pointer; font-weight: 600; }
+  .p2p-btn.ghost { background: #fff; color: #6d28d9; }
+  .p2p-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  #p2p-bench-out { display: none; font-size: 12px; padding: 8px 10px; border-radius: 8px; background: #0f172a; color: #e2e8f0; margin-bottom: 6px; font-family: ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap; }
   #bar { display: flex; gap: 6px; margin-top: 8px; }
   #text { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
   button { font-size: 16px; }
@@ -77,6 +85,10 @@
     <div class="topbar">
       <strong id="me-label"></strong>
       <div class="topbar-right">
+        <div class="proto-switch" id="mode-switch" title="Switch between Client-Server and WebRTC P2P direct mode">
+          <button type="button" data-mode="cs" class="active" onclick="switchTransportMode('cs')">C/S</button>
+          <button type="button" data-mode="p2p" onclick="switchTransportMode('p2p')">⚡ P2P</button>
+        </div>
         <div class="proto-switch" id="chat-proto-switch" title="Switch application-layer protocol live">
           <button type="button" data-proto="json" class="active" onclick="switchProtocol('json')">P1: JSON</button>
           <button type="button" data-proto="binary" onclick="switchProtocol('binary')">P2: Binary</button>
@@ -89,6 +101,14 @@
       <span id="status-text">connecting...</span>
       <span id="status-meta"></span>
     </div>
+    <div id="p2p-bar">
+      <span id="p2p-status">⚡ P2P Mode: pick an online contact to establish a direct WebRTC DataChannel</span>
+      <div class="p2p-actions">
+        <button type="button" id="p2p-connect-btn" class="p2p-btn" onclick="connectP2PForCurrent()">Connect P2P</button>
+        <button type="button" id="p2p-bench-btn" class="p2p-btn ghost" onclick="runP2PBenchmark()" disabled>Benchmark P2P vs C/S</button>
+      </div>
+    </div>
+    <div id="p2p-bench-out"></div>
     <div id="contacts"></div>
     <div id="log">Pick a contact above to start chatting</div>
     <div id="bar">
@@ -104,8 +124,8 @@
     const VERSION = 0x01;
     const HEADER_SIZE = 10;
     const TRAILER_SIZE = 2;
-    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6 };
-    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong' };
+    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, signal: 7 };
+    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong', 7: 'signal' };
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
@@ -179,6 +199,11 @@
           break;
         case 'pong':
           encodeInt64(chunks, packet.ts || 0);
+          break;
+        case 'signal':
+          encodeStr16(chunks, packet.from);
+          encodeStr16(chunks, packet.to);
+          encodeStr16(chunks, packet.body);
           break;
       }
 
@@ -281,6 +306,11 @@
         case 'pong':
           msg.ts = readInt64();
           break;
+        case 'signal':
+          msg.from = readStr16();
+          msg.to = readStr16();
+          msg.body = readStr16();
+          break;
       }
       if (pos !== end) {
         throw new Error('Trailing unparsed bytes in CHATBIN payload: ' + (end - pos));
@@ -295,6 +325,7 @@
   let authMode = 'login';               // 'login' or 'register'
   let authToken = null;
   let protocol = 'json';                // 'json' (/ws) or 'binary' (/ws-bin)
+  let transportMode = 'cs';             // 'cs' (Client-Server) or 'p2p' (WebRTC DataChannel)
   let ws = null, me = null, current = null;
   let reconnectTimer = null, heartbeatTimer = null, attempts = 0, lastHeard = 0, connectStart = 0;
   let lastSeq = 0;                      // highest server sequence number we have processed
@@ -302,8 +333,14 @@
   const logs = {};                      // contact name -> messages (one chat log per contact)
   const unread = {};                    // contact name -> number of unread messages
   const seenIds = new Set();            // ids of messages already shown (dedupe)
-  const ackedIds = new Set();           // ids of my messages the server has confirmed
-  const pending = new Map();            // id -> my messages not yet acked (resent after reconnect)
+  const ackedIds = new Set();           // ids of my messages confirmed by server or P2P peer
+  const pending = new Map();            // id -> my C/S messages not yet acked (resent after reconnect)
+
+  // WebRTC P2P state: peerUsername -> { pc, dc, state, iceQueue, rttMs }
+  const p2pPeers = new Map();
+  const p2pSendTimes = new Map();       // msg id -> performance.now()
+  const p2pBenchWaiters = new Map();    // probe id -> resolve(rttMs)
+  const csBenchWaiters = new Map();     // probe id -> resolve(rttMs)
 
   // Single-clock RTT tracking (performance.now)
   const sendTimes = new Map();          // message id -> performance.now()
@@ -376,6 +413,9 @@
   }
 
   function resetChatState() {
+    closeAllP2P();
+    transportMode = 'cs';
+    syncModeButtons();
     lastSeq = 0;
     current = null;
     allUsers = [];
@@ -387,7 +427,329 @@
     pending.clear();
     sendTimes.clear();
     pingTimes.clear();
+    p2pSendTimes.clear();
+    p2pBenchWaiters.clear();
+    csBenchWaiters.clear();
     lastMeasuredRttMs = null;
+    const benchEl = document.getElementById('p2p-bench-out');
+    if (benchEl) { benchEl.style.display = 'none'; benchEl.textContent = ''; }
+  }
+
+  // ---------- WebRTC P2P DataChannel manager ----------
+  function syncModeButtons() {
+    document.querySelectorAll('#mode-switch button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mode === transportMode);
+    });
+    const bar = document.getElementById('p2p-bar');
+    if (bar) bar.style.display = transportMode === 'p2p' ? 'flex' : 'none';
+    updateP2PStatus();
+  }
+
+  function switchTransportMode(next) {
+    if (next === transportMode) return;
+    transportMode = next;
+    syncModeButtons();
+    if (transportMode === 'p2p' && current && onlineUsers.includes(current)) {
+      const entry = p2pPeers.get(current);
+      if (!entry || (entry.state !== 'open' && entry.state !== 'connecting')) {
+        initiateP2P(current);
+      }
+    }
+  }
+
+  function closePeer(peer) {
+    const entry = p2pPeers.get(peer);
+    if (!entry) return;
+    p2pPeers.delete(peer);
+    try { if (entry.dc) entry.dc.close(); } catch (e) {}
+    try { if (entry.pc) entry.pc.close(); } catch (e) {}
+  }
+
+  function closeAllP2P() {
+    Array.from(p2pPeers.keys()).forEach((peer) => closePeer(peer));
+  }
+
+  function sendSignal(to, payloadObj) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    sendPacket(ws, {
+      type: 'signal',
+      from: me,
+      to,
+      body: JSON.stringify(payloadObj)
+    });
+  }
+
+  function createPeerConnection(peer) {
+    closePeer(peer);
+    // Empty iceServers gathers LAN host candidates immediately (<50ms) with zero internet dependency
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    const entry = { pc, dc: null, state: 'connecting', iceQueue: [], rttMs: null };
+    p2pPeers.set(peer, entry);
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sendSignal(peer, { kind: 'ice', candidate: ev.candidate });
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (p2pPeers.get(peer) !== entry) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+        entry.state = 'closed';
+        updateP2PStatus();
+        renderContacts();
+      }
+    };
+    pc.ondatachannel = (ev) => {
+      if (p2pPeers.get(peer) !== entry) return;
+      attachDataChannel(peer, entry, ev.channel);
+    };
+    updateP2PStatus();
+    return entry;
+  }
+
+  function attachDataChannel(peer, entry, dc) {
+    entry.dc = dc;
+    dc.onopen = () => {
+      if (p2pPeers.get(peer) !== entry) return;
+      entry.state = 'open';
+      updateP2PStatus();
+      renderContacts();
+    };
+    dc.onclose = () => {
+      if (p2pPeers.get(peer) !== entry) return;
+      entry.state = 'closed';
+      updateP2PStatus();
+      renderContacts();
+    };
+    dc.onerror = () => {
+      if (p2pPeers.get(peer) !== entry) return;
+      entry.state = 'error';
+      updateP2PStatus();
+    };
+    dc.onmessage = (ev) => {
+      try {
+        handleP2PMessage(peer, entry, JSON.parse(ev.data));
+      } catch (err) {
+        console.error('P2P decode error:', err);
+      }
+    };
+  }
+
+  async function initiateP2P(peer) {
+    if (!peer || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (typeof RTCPeerConnection === 'undefined') {
+      updateP2PStatus('WebRTC is not supported in this browser.');
+      return;
+    }
+    try {
+      const entry = createPeerConnection(peer);
+      const dc = entry.pc.createDataChannel('chat', { ordered: true });
+      attachDataChannel(peer, entry, dc);
+      const offer = await entry.pc.createOffer();
+      await entry.pc.setLocalDescription(offer);
+      sendSignal(peer, { kind: 'offer', sdp: entry.pc.localDescription });
+      updateP2PStatus();
+    } catch (err) {
+      console.error('P2P offer failed:', err);
+      const e = p2pPeers.get(peer);
+      if (e) e.state = 'error';
+      updateP2PStatus('P2P handshake failed: ' + err.message);
+    }
+  }
+
+  function connectP2PForCurrent() {
+    if (!current) return;
+    if (!onlineUsers.includes(current)) {
+      updateP2PStatus('Peer ' + current + ' is offline — switch to C/S for offline delivery.');
+      return;
+    }
+    initiateP2P(current);
+  }
+
+  async function handleIncomingSignal(from, rawBody) {
+    let sig;
+    try { sig = JSON.parse(rawBody); } catch (e) { return; }
+    if (!sig || !sig.kind) return;
+
+    if (sig.kind === 'offer') {
+      try {
+        const entry = createPeerConnection(from);
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+        while (entry.iceQueue.length > 0) {
+          await entry.pc.addIceCandidate(new RTCIceCandidate(entry.iceQueue.shift()));
+        }
+        const answer = await entry.pc.createAnswer();
+        await entry.pc.setLocalDescription(answer);
+        sendSignal(from, { kind: 'answer', sdp: entry.pc.localDescription });
+      } catch (err) {
+        console.error('P2P answer failed:', err);
+      }
+    } else if (sig.kind === 'answer') {
+      const entry = p2pPeers.get(from);
+      if (!entry || !entry.pc) return;
+      try {
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+        while (entry.iceQueue.length > 0) {
+          await entry.pc.addIceCandidate(new RTCIceCandidate(entry.iceQueue.shift()));
+        }
+      } catch (err) {
+        console.error('P2P setRemoteDescription(answer) failed:', err);
+      }
+    } else if (sig.kind === 'ice' && sig.candidate) {
+      const entry = p2pPeers.get(from);
+      if (!entry || !entry.pc) return;
+      if (entry.pc.remoteDescription && entry.pc.remoteDescription.type) {
+        try { await entry.pc.addIceCandidate(new RTCIceCandidate(sig.candidate)); } catch (e) {}
+      } else {
+        entry.iceQueue.push(sig.candidate);
+      }
+    } else if (sig.kind === 'hangup') {
+      closePeer(from);
+      updateP2PStatus();
+      renderContacts();
+    }
+  }
+
+  function handleP2PMessage(peer, entry, msg) {
+    if (msg.type === 'p2p_probe') {
+      if (entry.dc && entry.dc.readyState === 'open') {
+        entry.dc.send(JSON.stringify({ type: 'p2p_probe_ack', id: msg.id }));
+      }
+      return;
+    }
+    if (msg.type === 'p2p_probe_ack') {
+      const waiter = p2pBenchWaiters.get(msg.id);
+      if (waiter) {
+        p2pBenchWaiters.delete(msg.id);
+        waiter();
+      }
+      return;
+    }
+    if (msg.type === 'p2p_ack') {
+      if (p2pSendTimes.has(msg.id)) {
+        entry.rttMs = performance.now() - p2pSendTimes.get(msg.id);
+        p2pSendTimes.delete(msg.id);
+        updateP2PStatus();
+      }
+      ackedIds.add(msg.id);
+      renderLog();
+      return;
+    }
+    if (msg.type === 'message') {
+      // Immediately ACK directly over the P2P DataChannel
+      if (entry.dc && entry.dc.readyState === 'open') {
+        entry.dc.send(JSON.stringify({ type: 'p2p_ack', id: msg.id }));
+      }
+      const dedupeKey = peer + '|' + msg.id;
+      if (seenIds.has(dedupeKey)) return;
+      seenIds.add(dedupeKey);
+      const normalized = { ...msg, from: peer, to: me, via: 'p2p' };
+      (logs[peer] = logs[peer] || []).push(normalized);
+      if (current === peer) {
+        renderLog();
+      } else {
+        unread[peer] = (unread[peer] || 0) + 1;
+        renderContacts();
+      }
+    }
+  }
+
+  function updateP2PStatus(customText) {
+    const statusEl = document.getElementById('p2p-status');
+    const connBtn = document.getElementById('p2p-connect-btn');
+    const benchBtn = document.getElementById('p2p-bench-btn');
+    if (!statusEl) return;
+
+    if (customText) {
+      statusEl.textContent = '⚡ ' + customText;
+      return;
+    }
+    if (!current) {
+      statusEl.textContent = '⚡ P2P Mode: pick an online contact to open a direct WebRTC DataChannel';
+      connBtn.disabled = true;
+      benchBtn.disabled = true;
+      return;
+    }
+    const entry = p2pPeers.get(current);
+    const isOnline = onlineUsers.includes(current);
+    connBtn.disabled = !isOnline;
+
+    if (entry && entry.state === 'open') {
+      const rtt = entry.rttMs != null ? ' • P2P RTT ' + entry.rttMs.toFixed(2) + ' ms' : '';
+      statusEl.textContent = `⚡ P2P Direct CONNECTED with ${current} (bypasses server)${rtt}`;
+      connBtn.textContent = 'Reconnect P2P';
+      benchBtn.disabled = false;
+    } else if (entry && entry.state === 'connecting') {
+      statusEl.textContent = `⚡ P2P Signaling with ${current}...`;
+      connBtn.textContent = 'Retry P2P';
+      benchBtn.disabled = true;
+    } else {
+      statusEl.textContent = isOnline
+        ? `⚡ P2P Not Connected to ${current} — click Connect P2P`
+        : `⚡ ${current} is offline — switch to C/S mode for offline delivery`;
+      connBtn.textContent = 'Connect P2P';
+      benchBtn.disabled = true;
+    }
+  }
+
+  async function runP2PBenchmark() {
+    const entry = p2pPeers.get(current);
+    if (!current || !entry || entry.state !== 'open' || !entry.dc || entry.dc.readyState !== 'open') return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    const benchBtn = document.getElementById('p2p-bench-btn');
+    const outEl = document.getElementById('p2p-bench-out');
+    benchBtn.disabled = true;
+    outEl.style.display = 'block';
+    outEl.textContent = 'Running 30-message P2P vs Client-Server single-clock RTT comparison...';
+
+    const N = 30;
+    const p2pRtts = [];
+    const csRtts = [];
+    try {
+      // 1) P2P direct DataChannel probes (no server hop)
+      for (let i = 0; i < N; i++) {
+        const id = 'p2p-bench-' + Date.now() + '-' + i;
+        const t0 = performance.now();
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => { p2pBenchWaiters.delete(id); reject(new Error('P2P probe timeout')); }, 3000);
+          p2pBenchWaiters.set(id, () => { clearTimeout(timer); resolve(); });
+          entry.dc.send(JSON.stringify({ type: 'p2p_probe', id }));
+        });
+        p2pRtts.push(performance.now() - t0);
+      }
+
+      // 2) Client-Server WebSocket probes (via server + SQLite + ACK)
+      for (let i = 0; i < N; i++) {
+        const id = 'cs-bench-' + Date.now() + '-' + i;
+        const t0 = performance.now();
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => { csBenchWaiters.delete(id); reject(new Error('C/S probe timeout')); }, 3000);
+          csBenchWaiters.set(id, () => { clearTimeout(timer); resolve(); });
+          sendPacket(ws, {
+            id, from: me, to: current, type: 'message',
+            timestamp: Date.now(), body: '[bench] probe ' + i
+          });
+        });
+        csRtts.push(performance.now() - t0);
+      }
+
+      const summarize = (arr) => {
+        const s = [...arr].sort((a, b) => a - b);
+        const avg = s.reduce((a, b) => a + b, 0) / s.length;
+        return { avg, min: s[0], max: s[s.length - 1] };
+      };
+      const p = summarize(p2pRtts);
+      const c = summarize(csRtts);
+      outEl.textContent =
+        `P2P vs Client-Server Comparison (n=${N}, single clock, peer=${current}):\n` +
+        `  P2P Direct (WebRTC) : avg=${p.avg.toFixed(2)} ms | min=${p.min.toFixed(2)} ms | max=${p.max.toFixed(2)} ms\n` +
+        `  Client-Server (${protocol.toUpperCase()}): avg=${c.avg.toFixed(2)} ms | min=${c.min.toFixed(2)} ms | max=${c.max.toFixed(2)} ms`;
+    } catch (err) {
+      outEl.textContent = 'Benchmark failed: ' + err.message;
+    } finally {
+      benchBtn.disabled = false;
+    }
   }
 
   // ---------- authentication & history hydration (Phase 6) ----------
@@ -617,8 +979,18 @@
       onlineUsers = msg.online;
       allUsers = msg.all;
       renderContacts();
+      updateP2PStatus();
+
+    } else if (msg.type === 'signal') {
+      handleIncomingSignal(msg.from, msg.body);
 
     } else if (msg.type === 'ack') {
+      if (csBenchWaiters.has(msg.id)) {
+        const resolve = csBenchWaiters.get(msg.id);
+        csBenchWaiters.delete(msg.id);
+        resolve();
+        return;
+      }
       if (sendTimes.has(msg.id)) {
         const rtt = performance.now() - sendTimes.get(msg.id);
         sendTimes.delete(msg.id);
@@ -645,6 +1017,7 @@
       if (msg.to === me && typeof msg.seq === 'number') {
         lastSeq = Math.max(lastSeq, msg.seq);
       }
+      if (msg.id && msg.id.startsWith('cs-bench-')) return; // hide C/S benchmark probes from chat UI
       const dedupeKey = msg.from + '|' + msg.id;
       if (seenIds.has(dedupeKey)) return;       // already shown: ignore duplicate
       seenIds.add(dedupeKey);
@@ -669,10 +1042,21 @@
     allUsers.filter((u) => u !== me).forEach((u) => {
       const b = document.createElement('button');
       const dot = onlineUsers.includes(u) ? '🟢 ' : '⚪ ';
+      const p2pTag = (p2pPeers.get(u)?.state === 'open') ? '⚡ ' : '';
       const badge = unread[u] ? ' (' + unread[u] + ')' : '';
-      b.textContent = dot + u + badge;
+      b.textContent = dot + p2pTag + u + badge;
       if (u === current) b.className = 'active';
-      b.onclick = () => { current = u; unread[u] = 0; renderContacts(); renderLog(); };
+      b.onclick = () => {
+        current = u;
+        unread[u] = 0;
+        renderContacts();
+        renderLog();
+        updateP2PStatus();
+        if (transportMode === 'p2p' && onlineUsers.includes(u)) {
+          const e = p2pPeers.get(u);
+          if (!e || (e.state !== 'open' && e.state !== 'connecting')) initiateP2P(u);
+        }
+      };
       box.appendChild(b);
     });
   }
@@ -683,14 +1067,15 @@
     box.innerHTML = '';
     (logs[current] || []).forEach((m) => {
       const d = document.createElement('div');
-      d.className = 'bubble ' + (m.from === me ? 'me' : 'them');
+      d.className = 'bubble ' + (m.from === me ? 'me' : 'them') + (m.via === 'p2p' ? ' p2p-msg' : '');
       const textNode = document.createElement('div');
       textNode.textContent = m.body;
       const meta = document.createElement('div');
       meta.className = 'meta';
       const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const viaLabel = m.via === 'p2p' ? ' ⚡P2P' : '';
       const tick = m.from === me ? (ackedIds.has(m.id) ? ' ✓' : ' ⏳') : '';
-      meta.textContent = timeStr + tick;
+      meta.textContent = timeStr + viaLabel + tick;
       d.appendChild(textNode);
       d.appendChild(meta);
       box.appendChild(d);
@@ -702,10 +1087,32 @@
   function sendMessage() {
     const input = document.getElementById('text');
     if (!current || !input.value.trim()) return;
+    const text = input.value.trim();
+
+    if (transportMode === 'p2p') {
+      const entry = p2pPeers.get(current);
+      if (!entry || entry.state !== 'open' || !entry.dc || entry.dc.readyState !== 'open') {
+        updateP2PStatus(`No open P2P DataChannel with ${current}. Click Connect P2P or switch to C/S.`);
+        return;
+      }
+      const msg = {
+        id: Date.now() + '-' + Math.random().toString(36).slice(2),
+        from: me, to: current, type: 'message',
+        timestamp: Date.now(), body: text, via: 'p2p'
+      };
+      seenIds.add(msg.from + '|' + msg.id);
+      (logs[current] = logs[current] || []).push(msg);
+      p2pSendTimes.set(msg.id, performance.now());
+      entry.dc.send(JSON.stringify(msg));
+      input.value = '';
+      renderLog();
+      return;
+    }
+
     const msg = {
       id: Date.now() + '-' + Math.random().toString(36).slice(2),
       from: me, to: current, type: 'message',
-      timestamp: Date.now(), body: input.value.trim()
+      timestamp: Date.now(), body: text
     };
     seenIds.add(msg.from + '|' + msg.id);
     (logs[current] = logs[current] || []).push(msg);

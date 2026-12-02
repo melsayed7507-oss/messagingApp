@@ -94,6 +94,7 @@ public class ChatService {
             case "ping" -> handlePing(session, codec, packet);
             case "login" -> handleLogin(session, codec, packet);
             case "message" -> handleChatMessage(session, codec, packet, inboundWireBytes, startNanos);
+            case "signal" -> handleSignal(session, packet);
             default -> { }
         }
     }
@@ -101,6 +102,26 @@ public class ChatService {
     private void handlePing(WebSocketSession session, ProtocolCodec codec, ChatPacket packet) {
         metricsService.recordClientRtt(codec.protocol(), packet.getLastMsgRttMs(), packet.getLastPingRttMs());
         send(session, codec, ChatPacket.pong(packet.getClientTs()));
+    }
+
+    /**
+     * Ephemeral WebRTC signaling relay (SDP offer/answer and ICE candidates) for P2P DataChannel setup.
+     * Signaling frames are never persisted to SQLite; once the DataChannel opens, messages bypass the server.
+     */
+    private void handleSignal(WebSocketSession session, ChatPacket packet) {
+        String sender = sessionToUser.get(session.getId());
+        String to = packet.getTo() == null ? "" : packet.getTo().trim();
+        String body = packet.getBody() == null ? "" : packet.getBody();
+        if (sender == null || to.isEmpty() || body.isEmpty() || sender.equals(to)) {
+            return;
+        }
+        ChatPacket relay = ChatPacket.signal(sender, to, body);
+        Set<ClientConnection> targets = userSessions.get(to);
+        if (targets != null) {
+            for (ClientConnection target : targets) {
+                send(target.session(), target.codec(), relay);
+            }
+        }
     }
 
     private void handleLogin(WebSocketSession session, ProtocolCodec codec, ChatPacket packet) {

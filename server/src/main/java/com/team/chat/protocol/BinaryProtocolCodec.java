@@ -38,6 +38,7 @@ public class BinaryProtocolCodec implements ProtocolCodec {
     public static final byte OP_USERS = 0x04;
     public static final byte OP_PING = 0x05;
     public static final byte OP_PONG = 0x06;
+    public static final byte OP_SIGNAL = 0x07;
 
     @Override
     public ProtocolType protocol() {
@@ -118,6 +119,12 @@ public class BinaryProtocolCodec implements ProtocolCodec {
                 packet.setType("pong");
                 packet.setClientTs(readLong(payload));
             }
+            case OP_SIGNAL -> {
+                packet.setType("signal");
+                packet.setFrom(readStr16(payload));
+                packet.setTo(readStr16(payload));
+                packet.setBody(readStr16(payload));
+            }
             default -> throw new ProtocolException("Unknown CHATBIN opcode: " + (opcode & 0xFF));
         }
 
@@ -168,6 +175,12 @@ public class BinaryProtocolCodec implements ProtocolCodec {
             case "pong" -> {
                 opcode = OP_PONG;
                 writeLong(payloadStream, packet.getClientTs());
+            }
+            case "signal" -> {
+                opcode = OP_SIGNAL;
+                writeStr16(payloadStream, packet.getFrom());
+                writeStr16(payloadStream, packet.getTo());
+                writeStr16(payloadStream, packet.getBody());
             }
             default -> throw new ProtocolException("Unsupported CHATBIN packet type: " + packet.getType());
         }

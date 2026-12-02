@@ -74,6 +74,13 @@ class BinaryProtocolCodecTest {
         ChatPacket decodedPong = roundTripBinary(pong);
         assertEquals("pong", decodedPong.getType());
         assertEquals(1700000000999L, decodedPong.getClientTs());
+
+        ChatPacket sig = ChatPacket.signal("ali", "sara", "{\"kind\":\"offer\",\"sdp\":{\"type\":\"offer\"}}");
+        ChatPacket decodedSig = roundTripBinary(sig);
+        assertEquals("signal", decodedSig.getType());
+        assertEquals("ali", decodedSig.getFrom());
+        assertEquals("sara", decodedSig.getTo());
+        assertEquals("{\"kind\":\"offer\",\"sdp\":{\"type\":\"offer\"}}", decodedSig.getBody());
     }
 
     @Test
