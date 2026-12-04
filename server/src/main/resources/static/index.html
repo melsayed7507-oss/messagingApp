@@ -62,6 +62,10 @@
         <a class="metrics-link" href="/metrics" target="_blank">/metrics</a>
       </div>
     </div>
+    <div class="row" id="enc-row" style="margin-bottom: 6px; font-size: 14px;">
+      <label><input type="checkbox" id="enc-on" onchange="updateEncryption()"> 🔒 Encrypt</label>
+      <input id="enc-pass" type="password" placeholder="shared passphrase" oninput="updateEncryption()" style="flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 6px;">
+    </div>
     <div id="status">
       <span id="status-text">connecting...</span>
       <span id="status-meta"></span>
@@ -74,6 +78,7 @@
     </div>
   </div>
 
+<script src="nacl-fast.min.js"></script>
 <script>
   // ---------- Protocol 2 (CHATBIN v1) Codec ----------
   const ChatBinCodec = (() => {
@@ -328,6 +333,38 @@
     sock.send(encodePacket(packet));
   }
 
+  // ---------- Phase 7: end-to-end encryption ----------
+  let secretKey = null;                 // 32-byte key from the passphrase, or null when encryption is off
+  const utf8 = new TextEncoder(), unutf8 = new TextDecoder();
+
+  function updateEncryption() {
+    const on = document.getElementById('enc-on').checked;
+    const pass = document.getElementById('enc-pass').value;
+    secretKey = (on && pass) ? nacl.hash(utf8.encode(pass)).slice(0, 32) : null;
+    renderLog();
+  }
+
+  function toB64(bytes) { let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s); }
+  function fromB64(str) { return Uint8Array.from(atob(str), (c) => c.charCodeAt(0)); }
+
+  function encryptBody(text) {
+    const nonce = nacl.randomBytes(24);
+    const box = nacl.secretbox(utf8.encode(text), nonce, secretKey);
+    return 'enc:' + toB64(nonce) + ':' + toB64(box);
+  }
+
+  function decryptBody(body) {
+    if (!body || !body.startsWith('enc:')) return body;          // plain message: show as is
+    if (!secretKey) return '🔒 [encrypted - enter passphrase]';
+    const parts = body.split(':');
+    try {
+      const out = nacl.secretbox.open(fromB64(parts[2]), fromB64(parts[1]), secretKey);
+      return out ? unutf8.decode(out) : '🔒 [wrong passphrase]';
+    } catch (e) {
+      return '🔒 [unreadable]';
+    }
+  }
+
   // ---------- login ----------
   function login() {
     me = document.getElementById('name').value.trim();
@@ -511,7 +548,7 @@
     (logs[current] || []).forEach((m) => {
       const d = document.createElement('div');
       d.className = 'bubble ' + (m.from === me ? 'me' : 'them');
-      d.textContent = m.body + (m.from === me ? (ackedIds.has(m.id) ? '  ✓' : '  ⏳') : '');
+      d.textContent = decryptBody(m.body) + (m.from === me ? (ackedIds.has(m.id) ? '  ✓' : '  ⏳') : '');
       box.appendChild(d);
     });
     box.scrollTop = box.scrollHeight;
@@ -521,10 +558,11 @@
   function sendMessage() {
     const input = document.getElementById('text');
     if (!current || !input.value.trim()) return;
+    const text = input.value.trim();
     const msg = {
       id: Date.now() + '-' + Math.random().toString(36).slice(2),
       from: me, to: current, type: 'message',
-      timestamp: Date.now(), body: input.value.trim()
+      timestamp: Date.now(), body: secretKey ? encryptBody(text) : text
     };
     (logs[current] = logs[current] || []).push(msg);
     pending.set(msg.id, msg);                    // stays pending until the server acks it
