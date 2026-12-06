@@ -31,12 +31,12 @@
   #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; white-space: nowrap; font-size: 15px; cursor: pointer; }
   #contacts button.active { background: #0a7cff; color: #fff; border-color: #0a7cff; }
   #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 8px; background: #fff; }
-  .bubble { max-width: 78%; margin: 5px 0; padding: 8px 12px; border-radius: 12px; word-break: break-word; }
+  .bubble { max-width: 78%; margin: 5px 0; padding: 8px 12px; border-radius: 12px; word-break: break-word; white-space: pre-wrap; }
   .me { margin-left: auto; background: #0a7cff; color: #fff; }
   .them { background: #eee; color: #111; }
   .meta { font-size: 11px; opacity: 0.72; margin-top: 3px; text-align: right; }
   #bar { display: flex; gap: 6px; margin-top: 8px; }
-  #text { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+  #text { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; resize: none; font-family: inherit; }
   button { font-size: 16px; }
 </style>
 </head>
@@ -96,7 +96,7 @@
     <div id="contacts"></div>
     <div id="log">Pick a contact above to start chatting</div>
     <div id="bar">
-      <input id="text" placeholder="Message">
+      <textarea id="text" rows="1" placeholder="Message (Shift+Enter = new line)"></textarea>
       <button class="primary-btn" onclick="sendMessage()">Send</button>
     </div>
   </div>
@@ -739,7 +739,7 @@
   function sendMessage() {
     const input = document.getElementById('text');
     if (!current || !input.value.trim()) return;
-    const text = input.value.trim();
+    const text = input.value;            // sent exactly as typed (spaces, new lines, \n, \t, quotes)
     const msg = {
       id: Date.now() + '-' + Math.random().toString(36).slice(2),
       from: me, to: current, type: 'message',
@@ -762,7 +762,7 @@
     if (e.key === 'Enter') submitAuth();
   });
   document.getElementById('text').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') sendMessage();
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }   // Shift+Enter = new line
   });
 
   // Restore session on page reload if token is still valid

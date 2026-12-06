@@ -5,6 +5,7 @@ import com.team.chat.protocol.ChatPacket;
 import com.team.chat.protocol.ProtocolException;
 import com.team.chat.protocol.ProtocolType;
 import com.team.chat.service.ChatService;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
@@ -29,6 +30,12 @@ public class ChatHandler extends AbstractWebSocketHandler {
     private final MetricsService metricsService;
     private final Map<String, ProtocolType> sessionProtocols = new ConcurrentHashMap<>();
 
+    // Dead-connection detection: a phone in airplane mode never closes its socket, so the server
+    // would think it is still connected. Clients ping every 4 s; a session silent for 12 s is dropped.
+    private static final long IDLE_TIMEOUT_MS = 12_000;
+    private final Map<String, WebSocketSession> openSessions = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastActivity = new ConcurrentHashMap<>();
+
     public ChatHandler(ChatService chatService, MetricsService metricsService) {
         this.chatService = chatService;
         this.metricsService = metricsService;
@@ -38,6 +45,8 @@ public class ChatHandler extends AbstractWebSocketHandler {
     public void afterConnectionEstablished(WebSocketSession session) {
         ProtocolType protocol = resolveProtocol(session);
         sessionProtocols.put(session.getId(), protocol);
+        openSessions.put(session.getId(), session);
+        lastActivity.put(session.getId(), System.currentTimeMillis());
         metricsService.onConnectionOpened(session.getId(), protocol);
         System.out.println("[+] Connected (" + protocol.getDisplayName() + "): " + session.getRemoteAddress());
     }
@@ -45,6 +54,7 @@ public class ChatHandler extends AbstractWebSocketHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         long startNanos = System.nanoTime();
+        lastActivity.put(session.getId(), System.currentTimeMillis());
         ProtocolType protocol = sessionProtocols.getOrDefault(session.getId(), ProtocolType.JSON);
         if (protocol != ProtocolType.JSON) {
             metricsService.recordProtocolError();
@@ -64,6 +74,7 @@ public class ChatHandler extends AbstractWebSocketHandler {
     @Override
     protected void handleBinaryMessage(WebSocketSession session, BinaryMessage message) {
         long startNanos = System.nanoTime();
+        lastActivity.put(session.getId(), System.currentTimeMillis());
         ProtocolType protocol = sessionProtocols.getOrDefault(session.getId(), ProtocolType.BINARY);
         if (protocol != ProtocolType.BINARY) {
             metricsService.recordProtocolError();
@@ -83,6 +94,8 @@ public class ChatHandler extends AbstractWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        openSessions.remove(session.getId());
+        lastActivity.remove(session.getId());
         sessionProtocols.remove(session.getId());
         metricsService.onConnectionClosed(session.getId());
         System.out.println("[-] Disconnected: " + session.getRemoteAddress());
@@ -98,6 +111,32 @@ public class ChatHandler extends AbstractWebSocketHandler {
                 session.close(CloseStatus.SERVER_ERROR);
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Every 2 s: drop sessions that have sent nothing (not even a heartbeat ping) for 12 s,
+     * so the active-connection count falls within about 10-14 s when a phone loses its network.
+     * Cleanup runs first (it is safe to run twice), then the socket is closed.
+     */
+    @Scheduled(fixedRate = 2000)
+    public void dropSilentConnections() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, Long> entry : lastActivity.entrySet()) {
+            if (now - entry.getValue() <= IDLE_TIMEOUT_MS) {
+                continue;
+            }
+            WebSocketSession session = openSessions.get(entry.getKey());
+            if (session == null) {
+                lastActivity.remove(entry.getKey());
+                continue;
+            }
+            System.out.println("[x] No heartbeat for " + (IDLE_TIMEOUT_MS / 1000) + "s, dropping: " + session.getRemoteAddress());
+            afterConnectionClosed(session, CloseStatus.SESSION_NOT_RELIABLE);
+            try {
+                session.close(CloseStatus.SESSION_NOT_RELIABLE);
+            } catch (Exception ignored) {
+            }
         }
     }
 

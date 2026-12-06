@@ -164,6 +164,8 @@ public class ChatService {
         DatabaseService.StoreResult stored = databaseService.saveMessageIfNew(sender, packet);
         if (stored.inserted()) {
             ChatPacket canonical = stored.canonical();
+            // Server log of every accepted message body: with encryption on, this shows only ciphertext (enc:...)
+            System.out.println("[msg] " + sender + " -> " + to + " | body: " + canonical.getBody());
             metricsService.recordInboundChatMessage(senderCodec.protocol(), inboundWireBytes);
 
             // Deliver to all active sessions of the recipient (supports multi-device)
