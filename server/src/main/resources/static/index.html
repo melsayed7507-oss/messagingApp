@@ -233,6 +233,11 @@
   #peer-name { font-family: var(--display); font-weight: 700; font-size: 17px; }
   #peer-status { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
   #peer-status.on { color: var(--ok); }
+  #peer-status.typing, .c-prev.typing { color: var(--cyan); font-style: italic; }
+  .typing-dots { display: inline-flex; gap: 4px; padding: 6px 2px 4px; }
+  .typing-dots span { background: #c9cdf5; }
+  .typing-dots span:nth-child(2) { animation-delay: .15s; } .typing-dots span:nth-child(3) { animation-delay: .3s; }
+  .typing-row .bubble { padding: 8px 14px; animation: pop .3s cubic-bezier(.2,.9,.3,1.3); }
   .e2e-badge { display: none; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ok); background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.35); }
   .e2e-badge svg { width: 14px; height: 14px; }
   .e2e-badge.on { display: inline-flex; animation: pop .35s; }
@@ -467,8 +472,8 @@
     const VERSION = 0x01;
     const HEADER_SIZE = 10;
     const TRAILER_SIZE = 2;
-    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6 };
-    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong' };
+    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, typing: 7 };
+    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong', 7: 'typing' };
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
@@ -542,6 +547,10 @@
           break;
         case 'pong':
           encodeInt64(chunks, packet.ts || 0);
+          break;
+        case 'typing':
+          encodeStr16(chunks, packet.from);
+          encodeStr16(chunks, packet.to);
           break;
       }
 
@@ -644,6 +653,10 @@
         case 'pong':
           msg.ts = readInt64();
           break;
+        case 'typing':
+          msg.from = readStr16();
+          msg.to = readStr16();
+          break;
       }
       if (pos !== end) {
         throw new Error('Trailing unparsed bytes in CHATBIN payload: ' + (end - pos));
@@ -667,6 +680,8 @@
   const seenIds = new Set();            // ids of messages already shown (dedupe)
   const ackedIds = new Set();           // ids of my messages the server has confirmed
   const pending = new Map();            // id -> my messages not yet acked (resent after reconnect)
+  const typingUntil = {};               // contact name -> time (ms) until which we show "typing…"
+  let lastTypingSent = 0;               // when I last told the server I am typing (sent at most every 2 s)
 
   // Single-clock RTT tracking (performance.now)
   const sendTimes = new Map();          // message id -> performance.now()
@@ -1047,7 +1062,16 @@
         }
       }
 
+    } else if (msg.type === 'typing') {
+      // Someone is typing to me: show the dots for 3.5 s; each new signal (every ~2 s) extends it
+      if (msg.from && msg.from !== me) {
+        typingUntil[msg.from] = Date.now() + 3500;
+        renderTyping();
+        setTimeout(renderTyping, 3600);        // hides the dots if no new signal arrived
+      }
+
     } else if (msg.type === 'message') {
+      delete typingUntil[msg.from];            // their message arrived, so they stopped typing
       if (msg.to === me && typeof msg.seq === 'number') {
         lastSeq = Math.max(lastSeq, msg.seq);
       }
@@ -1147,7 +1171,7 @@
       const r2 = el('div', 'c-row');
       const preview = last ? (last.from === me ? 'You: ' : '') + decryptBody(last.body).replace(/\s+/g, ' ')
         : (onlineUsers.includes(u) ? 'Online · say hi 👋' : 'Offline');
-      r2.appendChild(el('span', 'c-prev', preview));
+      r2.appendChild(isTyping(u) ? el('span', 'c-prev typing', 'typing…') : el('span', 'c-prev', preview));
       if (unread[u]) r2.appendChild(el('span', 'badge', String(unread[u])));
       main.appendChild(r1);
       main.appendChild(r2);
@@ -1168,8 +1192,32 @@
     paintAvatar(document.getElementById('peer-avatar'), current, online);
     document.getElementById('peer-name').textContent = current;
     const st = document.getElementById('peer-status');
-    st.textContent = online ? 'online' : 'offline · messages are delivered when they reconnect';
+    st.textContent = isTyping(current) ? 'typing…' : (online ? 'online' : 'offline · messages are delivered when they reconnect');
     st.classList.toggle('on', online);
+    st.classList.toggle('typing', isTyping(current));
+  }
+
+  // ---------- typing indicator ----------
+  function isTyping(u) { return (typingUntil[u] || 0) > Date.now(); }
+
+  function showTypingRow() {                    // the "• • •" bubble at the bottom of the open chat
+    const box = document.getElementById('log');
+    const old = box.querySelector('.typing-row');
+    if (old) old.remove();
+    if (!current || !isTyping(current)) return;
+    const row = el('div', 'msg them gap typing-row');
+    const bubble = el('div', 'bubble');
+    const dots = el('span', 'typing-dots');
+    dots.append(el('span'), el('span'), el('span'));
+    bubble.appendChild(dots);
+    row.appendChild(bubble);
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderTyping() {                     // redraw only what shows "typing…", not the whole chat
+    showTypingRow();
+    renderContacts();
   }
 
   const shownIds = new Set();                  // which bubbles were already on screen (only new ones animate)
@@ -1203,6 +1251,7 @@
       prev = m;
     });
     box.scrollTop = box.scrollHeight;
+    showTypingRow();
   }
 
   // ---------- sending ----------
@@ -1223,6 +1272,7 @@
     }                                            // otherwise it is sent after reconnecting
     input.value = '';
     input.style.height = 'auto';
+    lastTypingSent = 0;                          // next keystroke announces typing again straight away
     renderLog();
     renderContacts();
   }
@@ -1236,6 +1286,12 @@
   document.getElementById('text').addEventListener('input', (e) => {   // grow with the text, up to 140px
     e.target.style.height = 'auto';
     e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px';
+    // Tell the other person I am typing: at most one small packet every 2 s, never saved or acked
+    const now = Date.now();
+    if (current && e.target.value.trim() && now - lastTypingSent > 2000 && ws && ws.readyState === WebSocket.OPEN) {
+      lastTypingSent = now;
+      sendPacket(ws, { type: 'typing', from: me, to: current });
+    }
   });
   document.getElementById('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }   // Shift+Enter = new line

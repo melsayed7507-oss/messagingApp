@@ -42,6 +42,17 @@ public class ChatPacket {
         return p;
     }
 
+    /**
+     * Typing indicator: "from is typing to to". Relayed live, never stored or acked.
+     */
+    public static ChatPacket typing(String from, String to) {
+        ChatPacket p = new ChatPacket();
+        p.setType("typing");
+        p.setFrom(from);
+        p.setTo(to);
+        return p;
+    }
+
     public static ChatPacket pong(long clientTs) {
         ChatPacket p = new ChatPacket();
         p.setType("pong");

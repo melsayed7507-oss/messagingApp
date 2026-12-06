@@ -105,6 +105,11 @@ public class JsonProtocolCodec implements ProtocolCodec {
                     out.put("lastPingRttMs", packet.getLastPingRttMs());
                 }
             }
+            case "typing" -> {
+                out.put("type", "typing");
+                out.put("from", nonNull(packet.getFrom()));
+                out.put("to", nonNull(packet.getTo()));
+            }
             case "pong" -> {
                 out.put("type", "pong");
                 if (packet.getClientTs() > 0) {

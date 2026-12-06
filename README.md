@@ -43,6 +43,8 @@ See [docs/protocols.md](docs/protocols.md) for wire format, encapsulation rules,
 1. **User Registration, Login & Persistent SQLite Message History** (Phase 6) — Salted PBKDF2-HMAC-SHA256 password hashing, SQLite `users` & `messages` tables, full cross-device history retrieval, and simultaneous multi-device live sync.
 2. **Symmetric End-to-End Encryption** (Phase 7) — Each message body is encrypted on the sender's phone and decrypted on the receiver's with TweetNaCl `secretbox` (XSalsa20-Poly1305, random 24-byte nonce per message). The 32-byte key is derived on each phone from a passphrase shared in person (SHA-512, first 32 bytes), so the key never passes through the server. The server only stores and forwards `enc:<nonce>:<ciphertext>`, which is visible in its log as `[msg] ... | body: enc:...`. Works on both protocols; plain mode kept for comparison.
 
+Also included (extra, not one of the two graded features): a **typing indicator** ("typing…" with animated dots), relayed live on both protocols but never stored or acked; see [docs/protocols.md](docs/protocols.md).
+
 ## How to run
 1. Install JDK 21 or newer (`java -version`).
 2. Open a terminal in the `server` folder:
@@ -61,7 +63,7 @@ Data is stored in `server/chat.db` (SQLite, not committed). Delete it to start w
 - **Second device / history**: log in with the same account on another device; the full history loads.
 
 ## Tests
-- Whole-system check against the running server (45 checks: auth, both protocols, acks, encapsulation, duplicates, offline replay, encryption, multi-device, history, bad frames, dead-connection timeout, metrics), from the repository root: `node tests/check-everything.js`; after restarting the server: `node tests/check-everything.js restart`
+- Whole-system check against the running server (49 checks: auth, both protocols, acks, typing indicator, encapsulation, duplicates, offline replay, encryption, multi-device, history, bad frames, dead-connection timeout, metrics), from the repository root: `node tests/check-everything.js`; after restarting the server: `node tests/check-everything.js restart`
 - Automated tests (protocol codecs, reliability, replay, dedupe, metrics, auth, persistence), from `server/`: `./mvnw test`
 - Performance suite (Phase 8), from the repository root with the server running: `java tests/BenchmarkRunner.java --host localhost --port 8080 --count 50` (see [tests/README.md](tests/README.md))
 - Encrypted vs. unencrypted comparison (Phase 7, needs Node.js 22+), from the repository root with the server running: `node tests/encryption-benchmark.js`

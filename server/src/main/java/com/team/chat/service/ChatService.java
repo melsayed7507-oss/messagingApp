@@ -94,6 +94,7 @@ public class ChatService {
             case "ping" -> handlePing(session, codec, packet);
             case "login" -> handleLogin(session, codec, packet);
             case "message" -> handleChatMessage(session, codec, packet, inboundWireBytes, startNanos);
+            case "typing" -> handleTyping(session, packet);
             default -> { }
         }
     }
@@ -199,6 +200,24 @@ public class ChatService {
         send(session, senderCodec, ChatPacket.ack(id));
         metricsService.recordAckSent();
         metricsService.recordServerProcessingNanos(System.nanoTime() - startNanos);
+    }
+
+    // Typing indicator: forwarded straight to the recipient's open devices (each in its own protocol).
+    // Not stored, not acked, not replayed: if the recipient is offline the signal is simply dropped.
+    private void handleTyping(WebSocketSession session, ChatPacket packet) {
+        String sender = sessionToUser.get(session.getId());
+        String to = packet.getTo() == null ? "" : packet.getTo().trim();
+        if (sender == null || to.isEmpty() || to.equals(sender)) {
+            return;
+        }
+        Set<ClientConnection> targets = userSessions.get(to);
+        if (targets == null) {
+            return;
+        }
+        ChatPacket typing = ChatPacket.typing(sender, to);   // sender comes from the session, not the packet
+        for (ClientConnection target : targets) {
+            send(target.session(), target.codec(), typing);
+        }
     }
 
     public void handleDisconnect(WebSocketSession session) {

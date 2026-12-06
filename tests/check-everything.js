@@ -59,12 +59,13 @@ class Writer {
   dbl(n) { const b = Buffer.alloc(8); b.writeDoubleBE(n); this.parts.push(b); }
   bytes() { return Buffer.concat(this.parts); }
 }
-const OPS = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6 };
+const OPS = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, typing: 7 };
 function binEncode(p) {
   const w = new Writer();
   if (p.type === 'login') { w.str(p.from); w.long(p.lastSeen || 0); }
   else if (p.type === 'message') { w.str(p.id); w.str(p.from); w.str(p.to); w.long(p.timestamp || 0); w.long(p.seq || 0); w.str(p.body); }
   else if (p.type === 'ping') { w.long(p.ts || 0); w.dbl(-1); w.dbl(-1); }
+  else if (p.type === 'typing') { w.str(p.from); w.str(p.to); }
   const payload = w.bytes();
   const frame = Buffer.alloc(10 + payload.length + 2);
   frame.writeUInt16BE(0x4348, 0); frame[2] = 1; frame[3] = OPS[p.type]; frame[4] = 0; frame[5] = 0;
@@ -88,6 +89,7 @@ function binDecode(buf) {
     case 3: return { type: 'ack', id: str() };
     case 4: return { type: 'users', online: list(), all: list() };
     case 6: return { type: 'pong', ts: long() };
+    case 7: return { type: 'typing', from: str(), to: str() };
     default: return { type: 'op' + f[3] };
   }
 }
@@ -159,6 +161,8 @@ const decryptBody = (b, k = key) => {
   const out = nacl.secretbox.open(new Uint8Array(Buffer.from(c, 'base64')), new Uint8Array(Buffer.from(n, 'base64')), k);
   return out ? dec.decode(out) : null;
 };
+
+const h0ok = (h) => h.status === 200 && Array.isArray(h.json?.messages);
 
 // ================================================================ the checks
 async function main() {
@@ -256,6 +260,18 @@ async function main() {
   check('binary ping -> pong', (await c.waitFor((p) => p.type === 'pong'))?.ts === 12345);
   a.send({ type: 'ping', ts: 777 });
   check('JSON ping -> pong', (await a.waitFor((p) => p.type === 'pong' && p.ts === 777)) !== null);
+
+  section('6b. Typing indicator (relayed live in both protocols, never stored)');
+  const hBefore = (await api('GET', '/api/history', null, tokC)).json?.messages?.length;
+  a.send({ type: 'typing', from: A, to: C });
+  check('JSON "typing" reaches the binary user', (await c.waitFor((p) => p.type === 'typing' && p.from === A))?.to === C);
+  c.send({ type: 'typing', from: C, to: A });
+  check('binary "typing" reaches the JSON user', !!(await a.waitFor((p) => p.type === 'typing' && p.from === C)));
+  a.send({ type: 'typing', from: B, to: C });          // A pretends to be B
+  await sleep(400);
+  check('server uses the real sender, so typing cannot be faked', !c.inbox.some((p) => p.type === 'typing' && p.from === B));
+  const hT = await api('GET', '/api/history', null, tokC);
+  check('typing signals are not saved in history', h0ok(hT) && hT.json.messages.length === hBefore);
 
   section('7. Bad input does not break the server');
   const before = (await api('GET', '/api/metrics')).json.protocolErrors;
