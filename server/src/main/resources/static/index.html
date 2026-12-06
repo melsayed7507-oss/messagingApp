@@ -1,104 +1,462 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chat</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c1b">
+<title>Relay · Real-Time Chat</title>
+<!-- Fonts are optional: without internet the page falls back to the system font -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+  /* =========================================================
+     Relay UI: dark "aurora" theme. Look only: every element id
+     and function the reliability/protocol/encryption code uses
+     is unchanged.
+     ========================================================= */
+  :root {
+    --bg: #0a0c1b;
+    --panel: rgba(20, 23, 48, 0.72);
+    --panel-solid: #14172f;
+    --raise: rgba(255, 255, 255, 0.05);
+    --line: rgba(255, 255, 255, 0.08);
+    --text: #eef0ff;
+    --muted: #979cc4;
+    --violet: #7c5cff;
+    --cyan: #22d3ee;
+    --pink: #f472b6;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --grad: linear-gradient(135deg, #7c5cff 0%, #4f7dff 50%, #22d3ee 100%);
+    --radius: 22px;
+    --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --display: 'Sora', 'Inter', system-ui, -apple-system, sans-serif;
+  }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; background: #fafafa; color: #111; }
-  #login { padding: 24px 18px; max-width: 420px; width: calc(100% - 24px); margin: 24px auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
-  #login h3 { margin: 0 0 12px; }
-  .auth-tabs { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; margin-bottom: 14px; background: #f3f4f6; }
-  .auth-tabs button { flex: 1; padding: 9px; border: none; background: transparent; font-size: 14px; font-weight: 600; color: #374151; cursor: pointer; }
-  .auth-tabs button.active { background: #0a7cff; color: #fff; }
-  .field { margin-bottom: 10px; }
-  .field label { display: block; font-size: 13px; color: #555; margin-bottom: 4px; }
-  .field input { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
-  .auth-error { display: none; font-size: 13px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 8px; margin-bottom: 10px; }
-  .primary-btn { font-size: 16px; padding: 10px 16px; border: none; border-radius: 8px; background: #0a7cff; color: #fff; cursor: pointer; font-weight: 600; }
-  .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-  .secondary-btn { font-size: 13px; padding: 5px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #374151; cursor: pointer; font-weight: 600; }
-  .proto-switch { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; background: #f3f4f6; }
-  .proto-switch button { font-size: 13px; padding: 6px 10px; border: none; background: transparent; color: #374151; cursor: pointer; font-weight: 600; }
-  .proto-switch button.active { background: #0a7cff; color: #fff; }
-  #chat { display: none; flex: 1; flex-direction: column; padding: 10px; min-height: 0; max-width: 820px; width: 100%; margin: 0 auto; }
-  .topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-  .topbar-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .metrics-link { font-size: 13px; color: #0a7cff; text-decoration: none; padding: 5px 10px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; font-weight: 600; }
-  #status { font-size: 13px; padding: 6px 10px; border-radius: 6px; color: #fff; background: #e0a800; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  #contacts { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
-  #contacts button { padding: 8px 14px; border: 1px solid #aaa; border-radius: 16px; background: #fff; white-space: nowrap; font-size: 15px; cursor: pointer; }
-  #contacts button.active { background: #0a7cff; color: #fff; border-color: #0a7cff; }
-  #log { flex: 1; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 8px; background: #fff; }
-  .bubble { max-width: 78%; margin: 5px 0; padding: 8px 12px; border-radius: 12px; word-break: break-word; white-space: pre-wrap; }
-  .me { margin-left: auto; background: #0a7cff; color: #fff; }
-  .them { background: #eee; color: #111; }
-  .meta { font-size: 11px; opacity: 0.72; margin-top: 3px; text-align: right; }
-  #bar { display: flex; gap: 6px; margin-top: 8px; }
-  #text { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; resize: none; font-family: inherit; }
-  button { font-size: 16px; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; font-family: var(--font); color: var(--text); background: var(--bg);
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  svg { display: block; }
+
+  /* ---------- animated aurora background (shared by both screens) ---------- */
+  .aurora { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .aurora i { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .55; }
+  .aurora i:nth-child(1) { width: 60vmax; height: 60vmax; left: -18vmax; top: -22vmax; background: #5b3cff; animation: drift 18s ease-in-out infinite alternate; }
+  .aurora i:nth-child(2) { width: 50vmax; height: 50vmax; right: -16vmax; top: 10vmax; background: #0ea5c6; opacity: .38; animation: drift 22s ease-in-out infinite alternate-reverse; }
+  .aurora i:nth-child(3) { width: 36vmax; height: 36vmax; left: 30vmax; bottom: -20vmax; background: #c026d3; opacity: .25; animation: drift 26s ease-in-out infinite alternate; }
+  .aurora::after {   /* faint grid for depth */
+    content: ''; position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size: 44px 44px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000 20%, transparent 75%);
+            mask-image: radial-gradient(ellipse at 50% 40%, #000 20%, transparent 75%);
+  }
+  @keyframes drift { to { transform: translate(7vmax, 6vmax) scale(1.12); } }
+
+  .glass {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+
+  /* ---------- logo ---------- */
+  .brand { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -.02em; }
+  .brand-mark { width: 42px; height: 42px; border-radius: 14px; background: var(--grad); display: grid; place-items: center; box-shadow: 0 10px 30px rgba(124, 92, 255, .45); position: relative; }
+  .brand-mark::after { content: ''; position: absolute; inset: -6px; border-radius: 18px; border: 2px solid rgba(124,92,255,.5); animation: ring 2.4s ease-out infinite; }
+  @keyframes ring { from { opacity: .9; transform: scale(.85); } to { opacity: 0; transform: scale(1.25); } }
+
+  /* =========================================================
+     LOGIN SCREEN
+     ========================================================= */
+  #login {
+    position: relative; z-index: 1; height: 100%; overflow-y: auto;
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 440px); align-items: center;
+    gap: 56px; max-width: 1180px; margin: 0 auto; padding: 40px 32px;
+  }
+  .hero h1 {
+    font-family: var(--display); font-size: clamp(38px, 5vw, 64px); line-height: 1.02; letter-spacing: -.04em;
+    margin: 28px 0 18px; font-weight: 800;
+  }
+  .grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { color: var(--muted); font-size: 17px; line-height: 1.6; max-width: 46ch; margin: 0 0 26px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px;
+    background: var(--raise); border: 1px solid var(--line); font-size: 13.5px; font-weight: 600;
+    animation: rise .7s cubic-bezier(.2,.8,.2,1) both;
+  }
+  .chip:nth-child(2) { animation-delay: .08s; } .chip:nth-child(3) { animation-delay: .16s; } .chip:nth-child(4) { animation-delay: .24s; }
+  .chip b { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--cyan)); box-shadow: 0 0 12px var(--c, var(--cyan)); }
+
+  /* little live conversation in the hero */
+  .demo { margin-top: 36px; display: grid; gap: 10px; max-width: 360px; }
+  .demo .d { padding: 11px 15px; border-radius: 18px; font-size: 14px; width: fit-content; max-width: 85%; opacity: 0; animation: pop .5s cubic-bezier(.2,.9,.3,1.3) forwards; }
+  .demo .d.l { background: rgba(255,255,255,.08); border-bottom-left-radius: 6px; }
+  .demo .d.r { margin-left: auto; background: var(--grad); border-bottom-right-radius: 6px; }
+  .demo .d:nth-child(1) { animation-delay: .5s; } .demo .d:nth-child(2) { animation-delay: 1.3s; } .demo .d:nth-child(3) { animation-delay: 2.1s; }
+  .demo .typing { display: inline-flex; gap: 4px; padding: 13px 16px; }
+  .demo .typing span, .typing-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+  .demo .typing span:nth-child(2) { animation-delay: .15s; } .demo .typing span:nth-child(3) { animation-delay: .3s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.92); } to { opacity: 1; transform: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+  /* auth card */
+  .auth { padding: 34px 30px 26px; animation: rise .8s cubic-bezier(.2,.8,.2,1) both .1s; }
+  .auth h2 { font-family: var(--display); font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
+  .auth .sub { color: var(--muted); margin: 0 0 22px; font-size: 14.5px; }
+  .auth-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--line); margin-bottom: 20px; }
+  .auth-tabs::before {   /* the sliding highlight */
+    content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 10px;
+    background: var(--grad); box-shadow: 0 6px 18px rgba(124,92,255,.45); transition: transform .35s cubic-bezier(.3,.9,.3,1);
+  }
+  .auth-tabs[data-mode="register"]::before { transform: translateX(100%); }
+  .auth-tabs button { position: relative; z-index: 1; border: 0; background: none; padding: 10px; font-weight: 700; font-size: 14px; color: var(--muted); transition: color .3s; }
+  .auth-tabs button.active { color: #fff; }
+
+  .field { margin-bottom: 14px; }
+  .field label, .mini-label { display: block; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 7px 2px; }
+  .input { position: relative; }
+  .input svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+  .input input {
+    width: 100%; padding: 14px 14px 14px 44px; font-size: 16px; border-radius: 14px; outline: none;
+    background: rgba(0,0,0,.28); border: 1px solid var(--line); transition: border-color .2s, box-shadow .2s, background .2s;
+  }
+  .input input::placeholder { color: rgba(151,156,196,.6); }
+  .input input:focus { border-color: rgba(124,92,255,.8); box-shadow: 0 0 0 4px rgba(124,92,255,.18); background: rgba(0,0,0,.36); }
+
+  .auth-error { display: none; font-size: 13.5px; color: #fecaca; background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.35); padding: 10px 12px; border-radius: 12px; margin-bottom: 14px; animation: shake .35s; }
+  @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+  .primary-btn {
+    position: relative; overflow: hidden; width: 100%; border: 0; border-radius: 14px; padding: 15px; margin-top: 6px;
+    font-weight: 700; font-size: 15.5px; color: #fff; background: var(--grad); background-size: 160% 160%;
+    box-shadow: 0 12px 30px rgba(79,125,255,.35); transition: transform .15s, box-shadow .2s, background-position .5s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .primary-btn:hover { background-position: 100% 0; box-shadow: 0 16px 38px rgba(79,125,255,.5); }
+  .primary-btn:active { transform: scale(.98); }
+  .primary-btn:disabled { opacity: .6; cursor: wait; }
+
+  /* segmented protocol switch (login and app) */
+  .proto-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; gap: 4px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+  .proto-switch button { border: 0; background: none; padding: 8px 6px; border-radius: 9px; font-size: 13px; font-weight: 700; color: var(--muted); transition: background .25s, color .25s; white-space: nowrap; }
+  .proto-switch button.active { background: rgba(124,92,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(124,92,255,.6); }
+  .proto-block { margin: 18px 0 4px; }
+  .auth-foot { display: flex; justify-content: center; margin-top: 18px; }
+  .ghost-link { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 600; padding: 7px 12px; border-radius: 999px; transition: color .2s, background .2s; }
+  .ghost-link:hover { color: var(--text); background: var(--raise); }
+  .ghost-link svg { width: 16px; height: 16px; }
+
+  /* =========================================================
+     CHAT APP
+     ========================================================= */
+  #chat {
+    position: relative; z-index: 1; display: none; height: 100%; height: 100dvh;
+    gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto;
+  }
+
+  /* ---------- sidebar ---------- */
+  .sidebar { width: 360px; flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .side-head { display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px; }
+  .me-info { flex: 1; min-width: 0; }
+  #me-label { font-family: var(--display); font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); margin-top: 3px; font-weight: 600; --st: var(--warn); }
+  #status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--st); box-shadow: 0 0 10px var(--st); transition: background .3s; }
+  .icon-btn {
+    width: 40px; height: 40px; flex: 0 0 auto; border-radius: 12px; display: grid; place-items: center;
+    background: var(--raise); border: 1px solid var(--line); color: var(--text); text-decoration: none; transition: background .2s, transform .15s;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.1); }
+  .icon-btn:active { transform: scale(.94); }
+  .icon-btn svg { width: 19px; height: 19px; }
+
+  .side-tools { padding: 0 18px 14px; display: grid; gap: 12px; }
+  .enc-card { padding: 12px 14px; border-radius: 16px; background: rgba(0,0,0,.22); border: 1px solid var(--line); transition: border-color .3s, background .3s; }
+  .enc-card.on { border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.07); }
+  .enc-top { display: flex; align-items: center; gap: 10px; }
+  .enc-top .t { flex: 1; font-weight: 700; font-size: 14px; }
+  .enc-top .t small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .enc-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.06); color: var(--muted); transition: background .3s, color .3s; }
+  .enc-card.on .enc-ico { background: rgba(52,211,153,.18); color: var(--ok); }
+  .enc-ico svg { width: 18px; height: 18px; }
+  .switch { position: relative; width: 46px; height: 26px; flex: 0 0 auto; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: rgba(255,255,255,.14); transition: background .25s; }
+  .switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: transform .25s cubic-bezier(.3,.9,.3,1.2); }
+  .switch input:checked + span { background: var(--ok); }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  .switch input:focus-visible + span { box-shadow: 0 0 0 3px rgba(124,92,255,.5); }
+  #enc-pass {
+    width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 11px; font-size: 14px; outline: none;
+    background: rgba(0,0,0,.3); border: 1px solid var(--line); transition: border-color .2s;
+  }
+  #enc-pass:focus { border-color: rgba(52,211,153,.7); }
+  #status-meta { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px; color: var(--muted); padding: 0 2px; }
+
+  .search { position: relative; margin: 0 18px 8px; }
+  .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); }
+  .search input { width: 100%; padding: 11px 12px 11px 38px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.22); font-size: 14px; outline: none; }
+  .search input:focus { border-color: rgba(124,92,255,.7); }
+  .list-title { padding: 8px 22px 6px; font-size: 11.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+  #contacts { flex: 1; overflow-y: auto; padding: 0 10px 12px; }
+  .contact {
+    width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 0; border-radius: 16px;
+    background: none; text-align: left; transition: background .2s; animation: rise .4s both;
+  }
+  .contact:hover { background: rgba(255,255,255,.05); }
+  .contact.active { background: linear-gradient(135deg, rgba(124,92,255,.28), rgba(34,211,238,.12)); box-shadow: inset 0 0 0 1px rgba(124,92,255,.35); }
+  .c-main { flex: 1; min-width: 0; }
+  .c-row { display: flex; align-items: baseline; gap: 8px; }
+  .c-name { flex: 1; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-time { font-size: 11.5px; color: var(--muted); }
+  .c-prev { flex: 1; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+  .badge { min-width: 21px; height: 21px; padding: 0 7px; border-radius: 999px; background: var(--grad); color: #fff; font-size: 11.5px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 4px 12px rgba(124,92,255,.5); animation: pop .35s cubic-bezier(.2,.9,.3,1.4); }
+  .no-contacts { color: var(--muted); font-size: 14px; text-align: center; padding: 30px 20px; line-height: 1.5; }
+
+  /* avatars: colour comes from the name */
+  .avatar { position: relative; width: 46px; height: 46px; flex: 0 0 auto; border-radius: 50%; display: grid; place-items: center; font-family: var(--display); font-weight: 700; font-size: 18px; color: #fff; background: linear-gradient(135deg, hsl(var(--h) 85% 62%), hsl(calc(var(--h) + 40) 85% 48%)); }
+  .avatar.sm { width: 40px; height: 40px; font-size: 16px; }
+  .avatar.online::after { content: ''; position: absolute; right: 0; bottom: 0; width: 13px; height: 13px; border-radius: 50%; background: var(--ok); border: 3px solid var(--panel-solid); }
+
+  /* ---------- conversation ---------- */
+  .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .conv-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); min-height: 72px; }
+  .back-btn { display: none; }
+  .peer-info { flex: 1; min-width: 0; }
+  #peer-name { font-family: var(--display); font-weight: 700; font-size: 17px; }
+  #peer-status { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  #peer-status.on { color: var(--ok); }
+  .e2e-badge { display: none; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--ok); background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.35); }
+  .e2e-badge svg { width: 14px; height: 14px; }
+  .e2e-badge.on { display: inline-flex; animation: pop .35s; }
+
+  #log { flex: 1; overflow-y: auto; padding: 22px 22px 10px; display: flex; flex-direction: column; gap: 3px; scroll-behavior: smooth; }
+  .day { align-self: center; margin: 14px 0 10px; padding: 5px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+  .msg { display: flex; }
+  .msg.me { justify-content: flex-end; }
+  .msg.gap { margin-top: 10px; }
+  .bubble {
+    max-width: min(72%, 560px); padding: 10px 14px 7px; border-radius: 20px; font-size: 15px; line-height: 1.45;
+    word-break: break-word; white-space: pre-wrap; position: relative;
+  }
+  .them .bubble { background: rgba(255,255,255,.08); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+  .me .bubble { background: var(--grad); color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 8px 22px rgba(79,125,255,.28); }
+  .msg.cont.them .bubble { border-top-left-radius: 8px; }
+  .msg.cont.me .bubble { border-top-right-radius: 8px; }
+  .msg.new .bubble { animation: pop .4s cubic-bezier(.2,.9,.3,1.3); }
+  .bubble .locked { font-style: italic; opacity: .75; }
+  .meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 11px; opacity: .72; margin-top: 3px; white-space: nowrap; }
+  .meta svg { width: 14px; height: 14px; }
+  .meta .lock { width: 11px; height: 11px; }
+
+  .empty { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; }
+  .empty-art { width: 120px; height: 120px; border-radius: 36px; background: var(--grad); display: grid; place-items: center; box-shadow: 0 25px 60px rgba(124,92,255,.4); animation: float 4s ease-in-out infinite; }
+  .empty-art svg { width: 56px; height: 56px; color: #fff; }
+  .empty h3 { font-family: var(--display); font-size: 24px; margin: 28px 0 8px; letter-spacing: -.02em; }
+  .empty p { color: var(--muted); margin: 0; max-width: 36ch; line-height: 1.55; }
+  @keyframes float { 50% { transform: translateY(-10px) rotate(-3deg); } }
+  #chat.no-peer .conv-head, #chat.no-peer #log, #chat.no-peer .composer { display: none; }
+  #chat.no-peer .empty { display: flex; }
+
+  .composer { display: flex; align-items: flex-end; gap: 10px; padding: 12px 16px 16px; }
+  .composer-box { flex: 1; display: flex; align-items: flex-end; border-radius: 22px; background: rgba(0,0,0,.28); border: 1px solid var(--line); padding: 4px 6px 4px 16px; transition: border-color .2s, box-shadow .2s; }
+  .composer-box:focus-within { border-color: rgba(124,92,255,.7); box-shadow: 0 0 0 4px rgba(124,92,255,.15); }
+  #text { flex: 1; border: 0; outline: none; background: none; resize: none; padding: 11px 0; font-size: 15.5px; line-height: 1.4; max-height: 140px; }
+  #text::placeholder { color: rgba(151,156,196,.65); }
+  .send-btn { width: 50px; height: 50px; flex: 0 0 auto; border: 0; border-radius: 50%; background: var(--grad); color: #fff; display: grid; place-items: center; box-shadow: 0 10px 26px rgba(79,125,255,.45); transition: transform .15s, box-shadow .2s; }
+  .send-btn:hover { transform: translateY(-2px) rotate(-8deg); box-shadow: 0 14px 30px rgba(79,125,255,.6); }
+  .send-btn:active { transform: scale(.92); }
+  .send-btn svg { width: 21px; height: 21px; margin-left: 2px; }
+
+  /* scrollbars */
+  #contacts::-webkit-scrollbar, #log::-webkit-scrollbar { width: 8px; }
+  #contacts::-webkit-scrollbar-thumb, #log::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 8px; }
+
+  /* =========================================================
+     PHONE LAYOUT: list screen, then a full-screen chat
+     ========================================================= */
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    #login { grid-template-columns: 1fr; gap: 26px; padding: 26px 18px 34px; height: auto; min-height: 100%; }
+    .hero h1 { margin: 22px 0 12px; }
+    .hero p { font-size: 15.5px; margin-bottom: 18px; }
+    .demo { display: none; }
+    .auth { padding: 26px 20px 20px; }
+  }
+  @media (max-width: 760px) {
+    body { overflow: hidden; }
+    #chat { padding: 0; gap: 0; }
+    #chat .glass { border-radius: 0; border: 0; }
+    .sidebar { width: 100%; }
+    .conv { display: none; }
+    #chat.in-chat .sidebar { display: none; }
+    #chat.in-chat .conv { display: flex; }
+    .back-btn { display: grid; }
+    .bubble { max-width: 84%; }
+    #log { padding: 16px 12px 8px; }
+    .composer { padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); }
+    .e2e-badge span { display: none; }
+  }
+  @media (max-width: 600px) {   /* phones: keep the login form near the top */
+    #login { gap: 20px; padding-top: 22px; }
+    .hero h1 { font-size: 36px; margin: 18px 0 14px; }
+    .hero p { display: none; }
+    .chips { gap: 7px; }
+    .chip { padding: 7px 11px; font-size: 12.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <!-- ===================== LOGIN ===================== -->
   <div id="login">
-    <h3>Real-Time Chat</h3>
-    <div class="auth-tabs">
-      <button type="button" id="tab-login" class="active" onclick="setAuthMode('login')">Login</button>
-      <button type="button" id="tab-register" onclick="setAuthMode('register')">Register</button>
-    </div>
-
-    <div style="margin-bottom: 12px;">
-      <div style="font-size:13px;color:#555;margin-bottom:6px;">Application-Layer Protocol</div>
-      <div class="proto-switch" id="login-proto-switch">
-        <button type="button" data-proto="json" class="active" onclick="selectProtocol('json')">P1: JSON</button>
-        <button type="button" data-proto="binary" onclick="selectProtocol('binary')">P2: Binary (CHATBIN)</button>
+    <section class="hero">
+      <div class="brand">
+        <div class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M9 11.5h6M9 14.5h3.5"/></svg></div>
+        Relay
       </div>
-    </div>
+      <h1>Messages that<br><span class="grad-text">never get lost.</span></h1>
+      <p>Real-time chat across every phone on the network. Acknowledged, replayed after you reconnect, and locked end-to-end when you want it.</p>
+      <div class="chips">
+        <span class="chip" style="--c: var(--cyan)"><b></b>Two protocols · JSON &amp; CHATBIN</span>
+        <span class="chip" style="--c: var(--ok)"><b></b>End-to-end encryption</span>
+        <span class="chip" style="--c: var(--violet)"><b></b>Offline sync, zero duplicates</span>
+        <span class="chip" style="--c: var(--pink)"><b></b>Live server metrics</span>
+      </div>
+      <div class="demo" aria-hidden="true">
+        <div class="d l">Did my messages get through? I was offline 😅</div>
+        <div class="d r">All 3 arrived, once each ✓</div>
+        <div class="d l typing"><span></span><span></span><span></span></div>
+      </div>
+    </section>
 
-    <div id="auth-error" class="auth-error"></div>
+    <section class="auth glass">
+      <h2 id="auth-title">Welcome back</h2>
+      <p class="sub" id="auth-sub">Log in to pick up where you left off.</p>
+      <div class="auth-tabs" id="auth-tabs" data-mode="login">
+        <button type="button" id="tab-login" class="active" onclick="setAuthMode('login')">Login</button>
+        <button type="button" id="tab-register" onclick="setAuthMode('register')">Register</button>
+      </div>
 
-    <div class="field">
-      <label for="name">Username</label>
-      <input id="name" placeholder="e.g. ali" autocomplete="username">
-    </div>
-    <div class="field">
-      <label for="password">Password</label>
-      <input id="password" type="password" placeholder="At least 4 characters" autocomplete="current-password">
-    </div>
-    <button id="auth-submit" class="primary-btn" style="width:100%;" onclick="submitAuth()">Login</button>
+      <div id="auth-error" class="auth-error"></div>
 
-    <div style="margin-top: 12px; display:flex; justify-content:space-between; align-items:center;">
-      <a class="metrics-link" href="/metrics" target="_blank">Open Live /metrics Dashboard</a>
-    </div>
+      <div class="field">
+        <label for="name">Username</label>
+        <div class="input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+          <input id="name" placeholder="e.g. aya" autocomplete="username" autocapitalize="none" spellcheck="false">
+        </div>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <input id="password" type="password" placeholder="At least 4 characters" autocomplete="current-password">
+        </div>
+      </div>
+
+      <div class="proto-block">
+        <span class="mini-label">Application-layer protocol</span>
+        <div class="proto-switch" id="login-proto-switch">
+          <button type="button" data-proto="json" class="active" onclick="selectProtocol('json')">P1 · JSON</button>
+          <button type="button" data-proto="binary" onclick="selectProtocol('binary')">P2 · CHATBIN</button>
+        </div>
+      </div>
+
+      <button id="auth-submit" class="primary-btn" onclick="submitAuth()">Login</button>
+
+      <div class="auth-foot">
+        <a class="ghost-link" href="/metrics" target="_blank">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 20h18M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg>
+          Open the live metrics dashboard
+        </a>
+      </div>
+    </section>
   </div>
 
-  <div id="chat">
-    <div class="topbar">
-      <strong id="me-label"></strong>
-      <div class="topbar-right">
-        <div class="proto-switch" id="chat-proto-switch" title="Switch application-layer protocol live">
-          <button type="button" data-proto="json" class="active" onclick="switchProtocol('json')">P1: JSON</button>
-          <button type="button" data-proto="binary" onclick="switchProtocol('binary')">P2: Binary</button>
+  <!-- ===================== CHAT APP ===================== -->
+  <div id="chat" class="no-peer">
+    <aside class="sidebar glass">
+      <div class="side-head">
+        <div class="avatar" id="me-avatar">?</div>
+        <div class="me-info">
+          <div id="me-label"></div>
+          <div id="status"><span id="status-text">connecting...</span></div>
         </div>
-        <a class="metrics-link" href="/metrics" target="_blank">/metrics</a>
-        <button type="button" class="secondary-btn" onclick="logout()">Logout</button>
+        <a class="icon-btn" href="/metrics" target="_blank" title="Live metrics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 20h18M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg>
+        </a>
+        <button type="button" class="icon-btn" onclick="logout()" title="Log out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>
+        </button>
       </div>
-    </div>
-    <div class="row" id="enc-row" style="margin-bottom: 6px; font-size: 14px;">
-      <label><input type="checkbox" id="enc-on" onchange="updateEncryption()"> 🔒 Encrypt</label>
-      <input id="enc-pass" type="password" placeholder="shared passphrase" oninput="updateEncryption()" style="flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 6px;">
-    </div>
-    <div id="status">
-      <span id="status-text">connecting...</span>
-      <span id="status-meta"></span>
-    </div>
-    <div id="contacts"></div>
-    <div id="log">Pick a contact above to start chatting</div>
-    <div id="bar">
-      <textarea id="text" rows="1" placeholder="Message (Shift+Enter = new line)"></textarea>
-      <button class="primary-btn" onclick="sendMessage()">Send</button>
-    </div>
+
+      <div class="side-tools">
+        <div class="proto-switch" id="chat-proto-switch" title="Switch application-layer protocol live">
+          <button type="button" data-proto="json" class="active" onclick="switchProtocol('json')">P1 · JSON</button>
+          <button type="button" data-proto="binary" onclick="switchProtocol('binary')">P2 · CHATBIN</button>
+        </div>
+        <div class="enc-card" id="enc-row">
+          <div class="enc-top">
+            <div class="enc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+            <div class="t">🔒 Encrypt<small id="enc-hint">Off · messages readable by the server</small></div>
+            <label class="switch" title="End-to-end encryption"><input type="checkbox" id="enc-on" onchange="updateEncryption()"><span></span></label>
+          </div>
+          <input id="enc-pass" type="password" placeholder="Shared passphrase (same on both phones)" oninput="updateEncryption()" autocomplete="off">
+        </div>
+        <div id="status-meta"></div>
+      </div>
+
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="contact-search" placeholder="Search people" oninput="renderContacts()" autocomplete="off">
+      </div>
+      <div class="list-title">Chats</div>
+      <div id="contacts"></div>
+    </aside>
+
+    <main class="conv glass">
+      <div class="conv-head">
+        <button type="button" class="icon-btn back-btn" onclick="closeChat()" title="Back">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="avatar sm" id="peer-avatar">?</div>
+        <div class="peer-info">
+          <div id="peer-name"></div>
+          <div id="peer-status"></div>
+        </div>
+        <div class="e2e-badge" id="e2e-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <span>End-to-end encrypted</span>
+        </div>
+      </div>
+
+      <div id="log"></div>
+
+      <div class="empty">
+        <div class="empty-art"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M9 11.5h6M9 14.5h3.5"/></svg></div>
+        <h3>Pick a conversation</h3>
+        <p>Choose someone from your chats to start messaging. Everyone who has registered shows up on the left.</p>
+      </div>
+
+      <div class="composer">
+        <div class="composer-box">
+          <textarea id="text" rows="1" placeholder="Message (Shift+Enter = new line)"></textarea>
+        </div>
+        <button type="button" class="send-btn" onclick="sendMessage()" title="Send">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
+        </button>
+      </div>
+    </main>
   </div>
 
 <script src="nacl-fast.min.js"></script>
@@ -322,6 +680,10 @@
     document.getElementById('tab-login').classList.toggle('active', mode === 'login');
     document.getElementById('tab-register').classList.toggle('active', mode === 'register');
     document.getElementById('auth-submit').textContent = mode === 'login' ? 'Login' : 'Create Account';
+    document.getElementById('auth-tabs').dataset.mode = mode;                       // slides the highlight
+    document.getElementById('auth-title').textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
+    document.getElementById('auth-sub').textContent = mode === 'login'
+      ? 'Log in to pick up where you left off.' : 'Pick a username and a password (4+ characters).';
     document.getElementById('password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
     showAuthError('');
   }
@@ -388,6 +750,10 @@
     const on = document.getElementById('enc-on').checked;
     const pass = document.getElementById('enc-pass').value;
     secretKey = (on && pass) ? nacl.hash(utf8.encode(pass)).slice(0, 32) : null;
+    document.getElementById('enc-row').classList.toggle('on', !!secretKey);
+    document.getElementById('enc-hint').textContent = secretKey ? 'On · the server only sees ciphertext'
+      : (on ? 'Type the shared passphrase' : 'Off · messages readable by the server');
+    renderContacts();
     renderLog();
   }
 
@@ -495,10 +861,11 @@
       console.error('History load failed:', err);
     }
 
-    document.getElementById('me-label').textContent = 'User: ' + me;
+    document.getElementById('me-label').textContent = me;
+    paintAvatar(document.getElementById('me-avatar'), me);
     document.getElementById('login').style.display = 'none';
     document.getElementById('chat').style.display = 'flex';
-    document.getElementById('log').textContent = 'Pick a contact above to start chatting';
+    closeChat();                                   // start on the chat list / "pick a conversation" screen
     syncProtocolButtons();
     renderContacts();
     connect();
@@ -522,7 +889,9 @@
     resetChatState();
 
     document.getElementById('chat').style.display = 'none';
-    document.getElementById('login').style.display = 'block';
+    document.getElementById('chat').classList.remove('in-chat');
+    document.getElementById('login').style.display = '';
+    document.getElementById('contact-search').value = '';
     document.getElementById('password').value = '';
 
     if (tok) {
@@ -634,7 +1003,7 @@
 
   function setStatus(text, color) {
     document.getElementById('status-text').textContent = text;
-    document.getElementById('status').style.background = color;
+    document.getElementById('status').style.setProperty('--st', color);   // colour of the status dot
     updateStatusMeta();
   }
 
@@ -694,43 +1063,144 @@
         renderLog();
       } else if (msg.from !== me) {
         unread[peer] = (unread[peer] || 0) + 1;
-        renderContacts();
       }
+      renderContacts();
     }
   }
 
   // ---------- drawing the screen ----------
-  function renderContacts() {
-    const box = document.getElementById('contacts');
-    box.innerHTML = '';
-    allUsers.filter((u) => u !== me).forEach((u) => {
-      const b = document.createElement('button');
-      const dot = onlineUsers.includes(u) ? '🟢 ' : '⚪ ';
-      const badge = unread[u] ? ' (' + unread[u] + ')' : '';
-      b.textContent = dot + u + badge;
-      if (u === current) b.className = 'active';
-      b.onclick = () => { current = u; unread[u] = 0; renderContacts(); renderLog(); };
-      box.appendChild(b);
-    });
+  // Small helpers. Text is always set with textContent, so a message can never inject HTML.
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function hueOf(name) {                       // same name -> same avatar colour on every phone
+    let h = 0;
+    for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) % 360;
+    return h;
+  }
+  function paintAvatar(node, name, online) {
+    node.textContent = (String(name || '?').trim()[0] || '?').toUpperCase();
+    node.style.setProperty('--h', hueOf(name));
+    node.classList.toggle('online', !!online);
+  }
+  function timeLabel(ts) {
+    return ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  }
+  function dayLabel(ts) {
+    const d = new Date(ts), today = new Date();
+    const yest = new Date(); yest.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return 'Today';
+    if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+  const ICON_TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+  const ICON_LOCK = '<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
+
+  // Phone layout: the list and the conversation are two screens
+  function openChat(u) {
+    current = u;
+    unread[u] = 0;
+    document.getElementById('chat').classList.add('in-chat');
+    renderContacts();
+    renderLog();
+    if (window.matchMedia('(min-width: 761px)').matches) document.getElementById('text').focus();
+  }
+  function closeChat() {
+    current = null;
+    document.getElementById('chat').classList.remove('in-chat');
+    renderContacts();
+    renderLog();
   }
 
-  function renderLog() {
+  function renderContacts() {
+    const box = document.getElementById('contacts');
+    const q = (document.getElementById('contact-search').value || '').trim().toLowerCase();
+    const lastOf = (u) => { const l = logs[u]; return l && l.length ? l[l.length - 1] : null; };
+    const people = allUsers.filter((u) => u !== me && (!q || u.toLowerCase().includes(q)));
+    // most recent conversation first, then people who are online, then A-Z
+    people.sort((a, b) => {
+      const ta = (lastOf(a) || {}).timestamp || 0, tb = (lastOf(b) || {}).timestamp || 0;
+      if (ta !== tb) return tb - ta;
+      const oa = onlineUsers.includes(a), ob = onlineUsers.includes(b);
+      if (oa !== ob) return oa ? -1 : 1;
+      return a.localeCompare(b);
+    });
+    box.innerHTML = '';
+    if (!people.length) {
+      box.appendChild(el('div', 'no-contacts', q ? 'No one matches "' + q + '".'
+        : 'No one else here yet. Register a second account on another phone or browser to start chatting.'));
+    }
+    people.forEach((u) => {
+      const last = lastOf(u);
+      const b = el('button', 'contact' + (u === current ? ' active' : ''));
+      b.type = 'button';
+      const av = el('div', 'avatar');
+      paintAvatar(av, u, onlineUsers.includes(u));
+      const main = el('div', 'c-main');
+      const r1 = el('div', 'c-row');
+      r1.appendChild(el('span', 'c-name', u));
+      if (last) r1.appendChild(el('span', 'c-time', timeLabel(last.timestamp)));
+      const r2 = el('div', 'c-row');
+      const preview = last ? (last.from === me ? 'You: ' : '') + decryptBody(last.body).replace(/\s+/g, ' ')
+        : (onlineUsers.includes(u) ? 'Online · say hi 👋' : 'Offline');
+      r2.appendChild(el('span', 'c-prev', preview));
+      if (unread[u]) r2.appendChild(el('span', 'badge', String(unread[u])));
+      main.appendChild(r1);
+      main.appendChild(r2);
+      b.appendChild(av);
+      b.appendChild(main);
+      b.onclick = () => openChat(u);
+      box.appendChild(b);
+    });
+    renderHeader();
+  }
+
+  function renderHeader() {
+    const chat = document.getElementById('chat');
+    chat.classList.toggle('no-peer', !current);
+    document.getElementById('e2e-badge').classList.toggle('on', !!secretKey && !!current);
     if (!current) return;
+    const online = onlineUsers.includes(current);
+    paintAvatar(document.getElementById('peer-avatar'), current, online);
+    document.getElementById('peer-name').textContent = current;
+    const st = document.getElementById('peer-status');
+    st.textContent = online ? 'online' : 'offline · messages are delivered when they reconnect';
+    st.classList.toggle('on', online);
+  }
+
+  const shownIds = new Set();                  // which bubbles were already on screen (only new ones animate)
+  function renderLog() {
+    renderHeader();
     const box = document.getElementById('log');
     box.innerHTML = '';
+    if (!current) return;
+    let prev = null;
     (logs[current] || []).forEach((m) => {
-      const d = document.createElement('div');
-      d.className = 'bubble ' + (m.from === me ? 'me' : 'them');
-      const textNode = document.createElement('div');
-      textNode.textContent = decryptBody(m.body);
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-      const tick = m.from === me ? (ackedIds.has(m.id) ? ' ✓' : ' ⏳') : '';
-      meta.textContent = timeStr + tick;
-      d.appendChild(textNode);
-      d.appendChild(meta);
-      box.appendChild(d);
+      if (!prev || dayLabel(prev.timestamp) !== dayLabel(m.timestamp)) {
+        box.appendChild(el('div', 'day', dayLabel(m.timestamp || Date.now())));
+        prev = null;
+      }
+      const mine = m.from === me;
+      const same = prev && prev.from === m.from;
+      const key = m.from + '|' + m.id;
+      const row = el('div', 'msg ' + (mine ? 'me' : 'them') + (same ? ' cont' : ' gap') + (shownIds.has(key) ? '' : ' new'));
+      shownIds.add(key);
+      const bubble = el('div', 'bubble');
+      const text = decryptBody(m.body);
+      const body = el('div', text.startsWith('🔒 [') ? 'locked' : '', text);
+      const meta = el('div', 'meta');
+      if (m.body && m.body.startsWith('enc:')) meta.insertAdjacentHTML('beforeend', ICON_LOCK);   // sent encrypted
+      meta.appendChild(el('span', '', timeLabel(m.timestamp)));
+      if (mine) meta.insertAdjacentHTML('beforeend', ackedIds.has(m.id) ? ICON_TICK : ICON_CLOCK); // ✓ = server acked
+      bubble.appendChild(body);
+      bubble.appendChild(meta);
+      row.appendChild(bubble);
+      box.appendChild(row);
+      prev = m;
     });
     box.scrollTop = box.scrollHeight;
   }
@@ -752,7 +1222,9 @@
       sendPacket(ws, msg);
     }                                            // otherwise it is sent after reconnecting
     input.value = '';
+    input.style.height = 'auto';
     renderLog();
+    renderContacts();
   }
 
   document.getElementById('name').addEventListener('keydown', (e) => {
@@ -760,6 +1232,10 @@
   });
   document.getElementById('password').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') submitAuth();
+  });
+  document.getElementById('text').addEventListener('input', (e) => {   // grow with the text, up to 140px
+    e.target.style.height = 'auto';
+    e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px';
   });
   document.getElementById('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }   // Shift+Enter = new line

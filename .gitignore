@@ -1,0 +1,5 @@
+# macOS Finder files
+.DS_Store
+
+# state file written by tests/check-everything.js
+tests/.check-state.json
