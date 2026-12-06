@@ -91,7 +91,14 @@ public class ChatHandler extends AbstractWebSocketHandler {
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable ex) {
-        System.out.println("Socket error: " + ex.getMessage());
+        ProtocolType protocol = sessionProtocols.get(session.getId());
+        System.out.println("Socket error [" + session.getId() + ", " + protocol + "]: " + ex.getMessage());
+        try {
+            if (session.isOpen()) {
+                session.close(CloseStatus.SERVER_ERROR);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private static ProtocolType resolveProtocol(WebSocketSession session) {

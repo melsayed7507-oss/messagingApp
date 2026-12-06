@@ -24,15 +24,17 @@ Every message is JSON:
 See [docs/protocols.md](docs/protocols.md) for wire format, encapsulation rules, and comparison notes.
 
 ## Endpoints
-- `/` — Mobile-friendly chat client with live Protocol 1 / Protocol 2 toggle
+- `/` — Mobile-friendly chat client (Register/Login + live Protocol 1 / Protocol 2 toggle)
 - `/ws` — WebSocket endpoint for Protocol 1 (JSON)
 - `/ws-bin` — WebSocket endpoint for Protocol 2 (`CHATBIN v1` binary)
+- `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` — Account registration & PBKDF2 authentication
+- `/api/history` — Full persistent conversation history for the authenticated user (SQLite)
 - `/metrics` — Live metrics dashboard (streamed over `/ws-metrics`)
 - `/api/metrics` — Current server metrics snapshot (JSON)
 
 ## Additional features
-1. (to be decided)
-2. (to be decided)
+1. **User Registration, Login & Persistent SQLite Message History** (Phase 6) — Salted PBKDF2-HMAC-SHA256 password hashing, SQLite `users` & `messages` tables, full cross-device history retrieval, and simultaneous multi-device live sync.
+2. *(Phase 7 — in progress by Teammate C)*
 
 ## How to run
 1. Install JDK 21.

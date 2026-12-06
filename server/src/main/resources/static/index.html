@@ -7,11 +7,18 @@
 <style>
   * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; background: #fafafa; color: #111; }
-  #login { padding: 24px 16px; max-width: 420px; width: 100%; margin: 24px auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; }
-  #login h3 { margin-top: 0; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  #name { flex: 1; font-size: 16px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
-  .primary-btn { font-size: 16px; padding: 10px 16px; border: none; border-radius: 8px; background: #0a7cff; color: #fff; cursor: pointer; }
+  #login { padding: 24px 18px; max-width: 420px; width: calc(100% - 24px); margin: 24px auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+  #login h3 { margin: 0 0 12px; }
+  .auth-tabs { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; margin-bottom: 14px; background: #f3f4f6; }
+  .auth-tabs button { flex: 1; padding: 9px; border: none; background: transparent; font-size: 14px; font-weight: 600; color: #374151; cursor: pointer; }
+  .auth-tabs button.active { background: #0a7cff; color: #fff; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 13px; color: #555; margin-bottom: 4px; }
+  .field input { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
+  .auth-error { display: none; font-size: 13px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 8px; margin-bottom: 10px; }
+  .primary-btn { font-size: 16px; padding: 10px 16px; border: none; border-radius: 8px; background: #0a7cff; color: #fff; cursor: pointer; font-weight: 600; }
+  .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .secondary-btn { font-size: 13px; padding: 5px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #374151; cursor: pointer; font-weight: 600; }
   .proto-switch { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; background: #f3f4f6; }
   .proto-switch button { font-size: 13px; padding: 6px 10px; border: none; background: transparent; color: #374151; cursor: pointer; font-weight: 600; }
   .proto-switch button.active { background: #0a7cff; color: #fff; }
@@ -27,6 +34,7 @@
   .bubble { max-width: 78%; margin: 5px 0; padding: 8px 12px; border-radius: 12px; word-break: break-word; }
   .me { margin-left: auto; background: #0a7cff; color: #fff; }
   .them { background: #eee; color: #111; }
+  .meta { font-size: 11px; opacity: 0.72; margin-top: 3px; text-align: right; }
   #bar { display: flex; gap: 6px; margin-top: 8px; }
   #text { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
   button { font-size: 16px; }
@@ -34,7 +42,12 @@
 </head>
 <body>
   <div id="login">
-    <h3>Join Real-Time Chat</h3>
+    <h3>Real-Time Chat</h3>
+    <div class="auth-tabs">
+      <button type="button" id="tab-login" class="active" onclick="setAuthMode('login')">Login</button>
+      <button type="button" id="tab-register" onclick="setAuthMode('register')">Register</button>
+    </div>
+
     <div style="margin-bottom: 12px;">
       <div style="font-size:13px;color:#555;margin-bottom:6px;">Application-Layer Protocol</div>
       <div class="proto-switch" id="login-proto-switch">
@@ -42,11 +55,20 @@
         <button type="button" data-proto="binary" onclick="selectProtocol('binary')">P2: Binary (CHATBIN)</button>
       </div>
     </div>
-    <div class="row">
-      <input id="name" placeholder="username">
-      <button class="primary-btn" onclick="login()">Join</button>
+
+    <div id="auth-error" class="auth-error"></div>
+
+    <div class="field">
+      <label for="name">Username</label>
+      <input id="name" placeholder="e.g. ali" autocomplete="username">
     </div>
-    <div style="margin-top: 12px;">
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" type="password" placeholder="At least 4 characters" autocomplete="current-password">
+    </div>
+    <button id="auth-submit" class="primary-btn" style="width:100%;" onclick="submitAuth()">Login</button>
+
+    <div style="margin-top: 12px; display:flex; justify-content:space-between; align-items:center;">
       <a class="metrics-link" href="/metrics" target="_blank">Open Live /metrics Dashboard</a>
     </div>
   </div>
@@ -60,6 +82,7 @@
           <button type="button" data-proto="binary" onclick="switchProtocol('binary')">P2: Binary</button>
         </div>
         <a class="metrics-link" href="/metrics" target="_blank">/metrics</a>
+        <button type="button" class="secondary-btn" onclick="logout()">Logout</button>
       </div>
     </div>
     <div class="row" id="enc-row" style="margin-bottom: 6px; font-size: 14px;">
@@ -264,6 +287,9 @@
           msg.ts = readInt64();
           break;
       }
+      if (pos !== end) {
+        throw new Error('Trailing unparsed bytes in CHATBIN payload: ' + (end - pos));
+      }
       return msg;
     }
 
@@ -271,6 +297,8 @@
   })();
 
   // ---------- state ----------
+  let authMode = 'login';               // 'login' or 'register'
+  let authToken = null;
   let protocol = 'json';                // 'json' (/ws) or 'binary' (/ws-bin)
   let ws = null, me = null, current = null;
   let reconnectTimer = null, heartbeatTimer = null, attempts = 0, lastHeard = 0, connectStart = 0;
@@ -288,6 +316,21 @@
   let lastMeasuredRttMs = null;
   let pendingReportMsgRtt = -1;
   let pendingReportPingRtt = -1;
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    document.getElementById('tab-login').classList.toggle('active', mode === 'login');
+    document.getElementById('tab-register').classList.toggle('active', mode === 'register');
+    document.getElementById('auth-submit').textContent = mode === 'login' ? 'Login' : 'Create Account';
+    document.getElementById('password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+    showAuthError('');
+  }
+
+  function showAuthError(msg) {
+    const el = document.getElementById('auth-error');
+    el.textContent = msg || '';
+    el.style.display = msg ? 'block' : 'none';
+  }
 
   function selectProtocol(next) {
     protocol = next;
@@ -329,6 +372,10 @@
   function sendPacket(sock, packet) {
     if (packet.type === 'message') {
       sendTimes.set(packet.id, performance.now());
+      if (sendTimes.size > 200) {
+        const oldest = sendTimes.keys().next().value;
+        sendTimes.delete(oldest);
+      }
     }
     sock.send(encodePacket(packet));
   }
@@ -365,20 +412,130 @@
     }
   }
 
-  // ---------- login ----------
-  function login() {
-    me = document.getElementById('name').value.trim();
-    if (!me) return;
+  function resetChatState() {
+    lastSeq = 0;
+    current = null;
+    allUsers = [];
+    onlineUsers = [];
+    Object.keys(logs).forEach((k) => delete logs[k]);
+    Object.keys(unread).forEach((k) => delete unread[k]);
+    seenIds.clear();
+    ackedIds.clear();
+    pending.clear();
+    sendTimes.clear();
+    pingTimes.clear();
+    lastMeasuredRttMs = null;
+  }
+
+  // ---------- authentication & history hydration (Phase 6) ----------
+  async function submitAuth() {
+    const username = document.getElementById('name').value.trim();
+    const password = document.getElementById('password').value;
+    showAuthError('');
+
+    if (!username || !password) {
+      showAuthError('Please enter both username and password.');
+      return;
+    }
+
+    const btn = document.getElementById('auth-submit');
+    btn.disabled = true;
+    try {
+      const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        showAuthError(data.error || 'Authentication failed');
+        return;
+      }
+      await enterChat(data.username, data.token);
+    } catch (err) {
+      showAuthError('Could not reach server. Check your connection.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function enterChat(username, token) {
+    resetChatState();
+    me = username;
+    authToken = token;
+    sessionStorage.setItem('chat_auth', JSON.stringify({ username, token, protocol }));
+
+    // Load full persisted history from SQLite before opening WebSocket
+    try {
+      const resp = await fetch('/api/history', {
+        headers: { 'Authorization': 'Bearer ' + authToken }
+      });
+      if (resp.status === 401) {
+        sessionStorage.removeItem('chat_auth');
+        me = null;
+        authToken = null;
+        showAuthError('Session expired. Please log in again.');
+        return;
+      }
+      if (resp.ok) {
+        const hist = await resp.json();
+        lastSeq = typeof hist.lastSeq === 'number' ? hist.lastSeq : 0;
+        allUsers = Array.isArray(hist.users) ? hist.users : [];
+        (hist.messages || []).forEach((m) => {
+          const dedupeKey = m.from + '|' + m.id;
+          if (seenIds.has(dedupeKey)) return;
+          seenIds.add(dedupeKey);
+          const peer = m.from === me ? m.to : m.from;
+          (logs[peer] = logs[peer] || []).push(m);
+          if (m.from === me) ackedIds.add(m.id);
+        });
+      }
+    } catch (err) {
+      console.error('History load failed:', err);
+    }
+
     document.getElementById('me-label').textContent = 'User: ' + me;
     document.getElementById('login').style.display = 'none';
     document.getElementById('chat').style.display = 'flex';
+    document.getElementById('log').textContent = 'Pick a contact above to start chatting';
     syncProtocolButtons();
+    renderContacts();
     connect();
     if (!heartbeatTimer) heartbeatTimer = setInterval(heartbeat, 4000);
   }
 
+  async function logout() {
+    const tok = authToken;
+    sessionStorage.removeItem('chat_auth');
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    const old = ws;
+    ws = null;
+    me = null;
+    authToken = null;
+    if (old) { try { old.close(); } catch (e) {} }
+    resetChatState();
+
+    document.getElementById('chat').style.display = 'none';
+    document.getElementById('login').style.display = 'block';
+    document.getElementById('password').value = '';
+
+    if (tok) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + tok }
+      }).catch(() => {});
+    }
+  }
+
   // ---------- connection handling ----------
   function connect() {
+    if (!me) return;
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
     setStatus('connecting...', '#e0a800');
@@ -386,7 +543,8 @@
 
     const wsScheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const path = protocol === 'binary' ? '/ws-bin' : '/ws';
-    const sock = new WebSocket(`${wsScheme}//${location.host}${path}`);
+    const query = authToken ? ('?token=' + encodeURIComponent(authToken)) : '';
+    const sock = new WebSocket(`${wsScheme}//${location.host}${path}${query}`);
     if (protocol === 'binary') sock.binaryType = 'arraybuffer';
     ws = sock;
 
@@ -408,13 +566,21 @@
         console.error('Protocol decode error:', err);
       }
     };
-    sock.onclose = () => { if (sock === ws) scheduleReconnect(); };
+    sock.onclose = (ev) => {
+      if (sock !== ws) return;
+      if (ev.code === 1008) {
+        logout();
+        showAuthError('Session expired. Please log in again.');
+        return;
+      }
+      scheduleReconnect();
+    };
     sock.onerror = () => {};
   }
 
   // Retry with exponential backoff: 1s, 2s, 4s, 8s, then every 10s
   function scheduleReconnect() {
-    if (reconnectTimer) return;
+    if (reconnectTimer || !me) return;
     const delay = Math.min(1000 * Math.pow(2, attempts), 10000);
     attempts++;
     setStatus('offline, retrying in ' + Math.round(delay / 1000) + 's...', '#d33');
@@ -513,14 +679,21 @@
       }
 
     } else if (msg.type === 'message') {
-      if (typeof msg.seq === 'number') lastSeq = Math.max(lastSeq, msg.seq);
-      if (seenIds.has(msg.id)) return;          // already shown: ignore duplicate
-      seenIds.add(msg.id);
-      (logs[msg.from] = logs[msg.from] || []).push(msg);
-      if (current === msg.from) {
+      if (msg.to === me && typeof msg.seq === 'number') {
+        lastSeq = Math.max(lastSeq, msg.seq);
+      }
+      const dedupeKey = msg.from + '|' + msg.id;
+      if (seenIds.has(dedupeKey)) return;       // already shown: ignore duplicate
+      seenIds.add(dedupeKey);
+
+      const peer = msg.from === me ? msg.to : msg.from;
+      if (msg.from === me) ackedIds.add(msg.id);
+      (logs[peer] = logs[peer] || []).push(msg);
+
+      if (current === peer) {
         renderLog();
-      } else {
-        unread[msg.from] = (unread[msg.from] || 0) + 1;
+      } else if (msg.from !== me) {
+        unread[peer] = (unread[peer] || 0) + 1;
         renderContacts();
       }
     }
@@ -548,7 +721,15 @@
     (logs[current] || []).forEach((m) => {
       const d = document.createElement('div');
       d.className = 'bubble ' + (m.from === me ? 'me' : 'them');
-      d.textContent = decryptBody(m.body) + (m.from === me ? (ackedIds.has(m.id) ? '  ✓' : '  ⏳') : '');
+      const textNode = document.createElement('div');
+      textNode.textContent = decryptBody(m.body);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const tick = m.from === me ? (ackedIds.has(m.id) ? ' ✓' : ' ⏳') : '';
+      meta.textContent = timeStr + tick;
+      d.appendChild(textNode);
+      d.appendChild(meta);
       box.appendChild(d);
     });
     box.scrollTop = box.scrollHeight;
@@ -564,6 +745,7 @@
       from: me, to: current, type: 'message',
       timestamp: Date.now(), body: secretKey ? encryptBody(text) : text
     };
+    seenIds.add(msg.from + '|' + msg.id);
     (logs[current] = logs[current] || []).push(msg);
     pending.set(msg.id, msg);                    // stays pending until the server acks it
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -574,11 +756,29 @@
   }
 
   document.getElementById('name').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') login();
+    if (e.key === 'Enter') document.getElementById('password').focus();
+  });
+  document.getElementById('password').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitAuth();
   });
   document.getElementById('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') sendMessage();
   });
+
+  // Restore session on page reload if token is still valid
+  (function restoreSession() {
+    const saved = sessionStorage.getItem('chat_auth');
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed.protocol) selectProtocol(parsed.protocol);
+      if (parsed.username && parsed.token) {
+        enterChat(parsed.username, parsed.token);
+      }
+    } catch (e) {
+      sessionStorage.removeItem('chat_auth');
+    }
+  })();
 </script>
 </body>
 </html>

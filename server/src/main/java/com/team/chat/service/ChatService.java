@@ -1,5 +1,6 @@
 package com.team.chat.service;
 
+import com.team.chat.auth.AuthService;
 import com.team.chat.metrics.MetricsService;
 import com.team.chat.protocol.BinaryProtocolCodec;
 import com.team.chat.protocol.ChatPacket;
@@ -7,60 +8,73 @@ import com.team.chat.protocol.JsonProtocolCodec;
 import com.team.chat.protocol.ProtocolCodec;
 import com.team.chat.protocol.ProtocolException;
 import com.team.chat.protocol.ProtocolType;
+import com.team.chat.storage.DatabaseService;
+import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Service;
 import org.springframework.web.socket.BinaryMessage;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Core protocol-agnostic messaging service preserving Phase 3 reliability
- * (acks, sequence-based offline replay, deduplication) across both protocols.
+ * (acks, sequence-based offline replay, deduplication) across both protocols,
+ * backed by SQLite persistence and multi-device session sync (Phase 6).
  */
 @Service
 public class ChatService {
 
     private final Map<ProtocolType, ProtocolCodec> codecs = new EnumMap<>(ProtocolType.class);
     private final MetricsService metricsService;
+    private final DatabaseService databaseService;
+    private final AuthService authService;
 
-    // username -> active connection (WebSocketSession + active ProtocolType)
-    private final Map<String, ClientConnection> users = new ConcurrentHashMap<>();
+    // username -> all active connections for that user (supports multiple simultaneous devices)
+    private final Map<String, Set<ClientConnection>> userSessions = new ConcurrentHashMap<>();
 
     // session id -> username
     private final Map<String, String> sessionToUser = new ConcurrentHashMap<>();
 
-    // every username that has ever logged in
+    // every username that has registered or logged in
     private final Set<String> knownUsers = ConcurrentHashMap.newKeySet();
-
-    // username -> stored messages waiting for / delivered to that user
-    private final Map<String, Inbox> inboxes = new ConcurrentHashMap<>();
-
-    // "sender|messageId" of every message already stored (dedupe)
-    private final Set<String> seenIds = ConcurrentHashMap.newKeySet();
 
     private record ClientConnection(WebSocketSession session, ProtocolCodec codec) {
     }
 
-    private static class Inbox {
-        long counter = 0;
-        final List<ChatPacket> messages = new ArrayList<>();
-    }
-
     public ChatService(JsonProtocolCodec jsonCodec,
                        BinaryProtocolCodec binaryCodec,
-                       MetricsService metricsService) {
+                       MetricsService metricsService,
+                       DatabaseService databaseService,
+                       AuthService authService) {
         this.codecs.put(ProtocolType.JSON, jsonCodec);
         this.codecs.put(ProtocolType.BINARY, binaryCodec);
         this.metricsService = metricsService;
+        this.databaseService = databaseService;
+        this.authService = authService;
+    }
+
+    @PostConstruct
+    public void loadKnownUsersFromDb() {
+        knownUsers.addAll(databaseService.listAllKnownUsernames());
+    }
+
+    public void registerKnownUser(String username) {
+        if (username != null && !username.isBlank() && knownUsers.add(username.trim())) {
+            broadcastUsers();
+        }
     }
 
     public ProtocolCodec codecFor(ProtocolType protocol) {
@@ -94,30 +108,44 @@ public class ChatService {
         if (name.isEmpty()) {
             return;
         }
-        long lastSeen = packet.getLastSeen();
 
-        knownUsers.add(name);
-        Inbox inbox = inboxes.computeIfAbsent(name, k -> new Inbox());
-
-        synchronized (inbox) {
-            users.put(name, new ClientConnection(session, codec));
-            sessionToUser.put(session.getId(), name);
-            metricsService.setUserOnline(name, codec.protocol());
-
-            int replayed = 0;
-            for (ChatPacket stored : inbox.messages) {
-                if (stored.getSeq() > lastSeen) {
-                    int sentBytes = send(session, codec, stored);
-                    if (sentBytes > 0) {
-                        metricsService.recordOutboundChatMessage(codec.protocol(), sentBytes, true);
-                    }
-                    replayed++;
+        // Authenticate registered accounts using the session token passed in the WS query string (?token=...)
+        String token = extractQueryParam(session.getUri(), "token");
+        Optional<String> tokenUser = authService.resolveToken(token);
+        if (authService.isRegisteredUser(name)) {
+            if (tokenUser.isEmpty() || !tokenUser.get().equals(name)) {
+                System.out.println("Rejected unauthenticated WS login for registered user: " + name);
+                try {
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                } catch (Exception ignored) {
                 }
+                return;
             }
-            System.out.println(name + " logged in [" + codec.protocol().getDisplayName()
-                    + "] | online: " + users.size()
-                    + " | replayed " + replayed + " missed message(s)");
         }
+
+        long lastSeen = packet.getLastSeen();
+        knownUsers.add(name);
+
+        Set<ClientConnection> sessions = userSessions.computeIfAbsent(name, k -> ConcurrentHashMap.newKeySet());
+        sessions.removeIf(c -> c.session().getId().equals(session.getId()) || !c.session().isOpen());
+        sessions.add(new ClientConnection(session, codec));
+        sessionToUser.put(session.getId(), name);
+        metricsService.setUserOnline(name, codec.protocol());
+
+        List<ChatPacket> missed = databaseService.getMissedMessages(name, lastSeen);
+        int replayed = 0;
+        for (ChatPacket stored : missed) {
+            int sentBytes = send(session, codec, stored);
+            if (sentBytes > 0) {
+                metricsService.recordOutboundChatMessage(codec.protocol(), sentBytes, true);
+            }
+            replayed++;
+        }
+
+        System.out.println(name + " logged in [" + codec.protocol().getDisplayName()
+                + "] | devices: " + sessions.size()
+                + " | online users: " + userSessions.size()
+                + " | replayed " + replayed + " missed message(s)");
         broadcastUsers();
     }
 
@@ -127,25 +155,36 @@ public class ChatService {
                                    int inboundWireBytes,
                                    long startNanos) {
         String sender = sessionToUser.get(session.getId());
-        String to = packet.getTo() == null ? "" : packet.getTo();
-        String id = packet.getId() == null ? "" : packet.getId();
+        String to = packet.getTo() == null ? "" : packet.getTo().trim();
+        String id = packet.getId() == null ? "" : packet.getId().trim();
         if (sender == null || to.isEmpty() || id.isEmpty()) {
             return;
         }
 
-        if (seenIds.add(sender + "|" + id)) {
+        DatabaseService.StoreResult stored = databaseService.saveMessageIfNew(sender, packet);
+        if (stored.inserted()) {
+            ChatPacket canonical = stored.canonical();
             metricsService.recordInboundChatMessage(senderCodec.protocol(), inboundWireBytes);
 
-            Inbox inbox = inboxes.computeIfAbsent(to, k -> new Inbox());
-            synchronized (inbox) {
-                ChatPacket canonical = packet.copyForDelivery(sender, ++inbox.counter);
-                inbox.messages.add(canonical);
-
-                ClientConnection target = users.get(to);
-                if (target != null) {
+            // Deliver to all active sessions of the recipient (supports multi-device)
+            Set<ClientConnection> targets = userSessions.get(to);
+            if (targets != null) {
+                for (ClientConnection target : targets) {
                     int outBytes = send(target.session(), target.codec(), canonical);
                     if (outBytes > 0) {
                         metricsService.recordOutboundChatMessage(target.codec().protocol(), outBytes, false);
+                    }
+                }
+            }
+
+            // Also sync sent message to the sender's OTHER active devices (if logged in on >1 device)
+            if (!to.equals(sender)) {
+                Set<ClientConnection> senderDevices = userSessions.get(sender);
+                if (senderDevices != null && senderDevices.size() > 1) {
+                    for (ClientConnection dev : senderDevices) {
+                        if (!dev.session().getId().equals(session.getId())) {
+                            send(dev.session(), dev.codec(), canonical);
+                        }
                     }
                 }
             }
@@ -165,22 +204,32 @@ public class ChatService {
         if (name == null) {
             return;
         }
-        ClientConnection existing = users.get(name);
-        // Only remove if this closed session is still the user's active connection
-        if (existing != null && existing.session().getId().equals(session.getId()) && users.remove(name, existing)) {
-            metricsService.setUserOffline(name);
-            System.out.println(name + " left | online: " + users.size());
-            broadcastUsers();
+        Set<ClientConnection> sessions = userSessions.get(name);
+        if (sessions != null) {
+            sessions.removeIf(c -> c.session().getId().equals(session.getId()) || !c.session().isOpen());
+            if (sessions.isEmpty()) {
+                userSessions.remove(name, sessions);
+                metricsService.setUserOffline(name);
+                System.out.println(name + " left | online users: " + userSessions.size());
+                broadcastUsers();
+            } else {
+                // Keep user online using one of their remaining active sessions' protocol
+                ClientConnection remaining = sessions.iterator().next();
+                metricsService.setUserOnline(name, remaining.codec().protocol());
+                System.out.println(name + " closed one device (" + sessions.size() + " remaining)");
+            }
         }
     }
 
     private void broadcastUsers() {
         ChatPacket usersPacket = ChatPacket.users(
-                new ArrayList<>(users.keySet()),
+                new ArrayList<>(userSessions.keySet()),
                 new ArrayList<>(new TreeSet<>(knownUsers))
         );
-        for (ClientConnection conn : users.values()) {
-            send(conn.session(), conn.codec(), usersPacket);
+        for (Set<ClientConnection> sessions : userSessions.values()) {
+            for (ClientConnection conn : sessions) {
+                send(conn.session(), conn.codec(), usersPacket);
+            }
         }
     }
 
@@ -211,5 +260,18 @@ public class ChatService {
             return bm.getPayloadLength();
         }
         return msg.getPayloadLength();
+    }
+
+    private static String extractQueryParam(URI uri, String key) {
+        if (uri == null || uri.getRawQuery() == null) {
+            return null;
+        }
+        for (String pair : uri.getRawQuery().split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(key)) {
+                return URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 }
