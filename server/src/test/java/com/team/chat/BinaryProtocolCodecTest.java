@@ -85,6 +85,20 @@ class BinaryProtocolCodecTest {
         assertEquals("typing", decodedTypingJson.getType());
         assertEquals("ali", decodedTypingJson.getFrom());
         assertEquals("sara", decodedTypingJson.getTo());
+
+        ChatPacket read = ChatPacket.read("sara", "ali", "1700000000000-xyz");
+        ChatPacket decodedRead = roundTripBinary(read);
+        assertEquals("read", decodedRead.getType());
+        assertEquals("sara", decodedRead.getFrom());
+        assertEquals("ali", decodedRead.getTo());
+        assertEquals("1700000000000-xyz", decodedRead.getId());
+        TextMessage readJson = (TextMessage) jsonCodec.encode(read);
+        assertEquals("1700000000000-xyz", jsonCodec.decodeText(readJson.getPayload()).getId());
+
+        ChatPacket usersSeen = ChatPacket.users(List.of("ali"), List.of("ali", "sara"), List.of(0L, 1700000000555L));
+        assertEquals(List.of(0L, 1700000000555L), roundTripBinary(usersSeen).getLastSeenAt());
+        TextMessage usersJson = (TextMessage) jsonCodec.encode(usersSeen);
+        assertEquals(List.of(0L, 1700000000555L), jsonCodec.decodeText(usersJson.getPayload()).getLastSeenAt());
     }
 
     @Test

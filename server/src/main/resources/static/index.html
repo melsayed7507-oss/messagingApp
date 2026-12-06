@@ -176,6 +176,24 @@
   .icon-btn:active { transform: scale(.94); }
   .icon-btn svg { width: 19px; height: 19px; }
 
+  /* invite: QR code another phone can scan to join */
+  .invite { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(5, 6, 20, .72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .invite.open { display: flex; animation: rise .3s ease; }
+  .invite-card { width: 100%; max-width: 360px; padding: 26px 24px 22px; border-radius: 28px; text-align: center; }
+  .invite-card h3 { font-family: var(--display); font-size: 22px; margin: 0 0 6px; letter-spacing: -.02em; }
+  .invite-card p { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 0; }
+  .invite-qr { display: inline-block; margin: 18px 0 14px; padding: 14px; border-radius: 20px; background: #fff;
+    box-shadow: 0 20px 50px rgba(124,92,255,.35); }
+  .invite-qr svg { display: block; }
+  .invite-url { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: 15.5px; color: var(--cyan); word-break: break-all; }
+  .invite-alts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; }
+  .invite-alts button { font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 999px; cursor: pointer;
+    color: var(--muted); background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+  .invite-alts button.on { color: var(--text); border-color: var(--cyan); }
+  .invite-done { margin-top: 18px; width: 100%; padding: 12px; border: 0; border-radius: 14px; cursor: pointer;
+    font: inherit; font-weight: 700; color: #fff; background: var(--grad); }
+
   .side-tools { padding: 0 18px 14px; display: grid; gap: 12px; }
   .enc-card { padding: 12px 14px; border-radius: 16px; background: rgba(0,0,0,.22); border: 1px solid var(--line); transition: border-color .3s, background .3s; }
   .enc-card.on { border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.07); }
@@ -260,6 +278,8 @@
   .meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 11px; opacity: .72; margin-top: 3px; white-space: nowrap; }
   .meta svg { width: 14px; height: 14px; }
   .meta .lock { width: 11px; height: 11px; }
+  .meta .read { width: 17px; color: #fff; stroke-width: 3; }
+  .me .meta:has(.read) { opacity: 1; }
 
   .empty { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; }
   .empty-art { width: 120px; height: 120px; border-radius: 36px; background: var(--grad); display: grid; place-items: center; box-shadow: 0 25px 60px rgba(124,92,255,.4); animation: float 4s ease-in-out infinite; }
@@ -397,6 +417,9 @@
           <div id="me-label"></div>
           <div id="status"><span id="status-text">connecting...</span></div>
         </div>
+        <button type="button" class="icon-btn" onclick="openInvite()" title="Invite: show a QR code to join">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 18v3h-3"/></svg>
+        </button>
         <a class="icon-btn" href="/metrics" target="_blank" title="Live metrics">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 20h18M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg>
         </a>
@@ -464,6 +487,18 @@
     </main>
   </div>
 
+<div class="invite" id="invite" onclick="if (event.target === this) closeInvite()">
+  <div class="invite-card glass">
+    <h3>Invite someone</h3>
+    <p>On the same Wi-Fi or hotspot, open the camera and scan.</p>
+    <div class="invite-qr" id="invite-qr"></div>
+    <div class="invite-url" id="invite-url"></div>
+    <div class="invite-alts" id="invite-alts"></div>
+    <button type="button" class="invite-done" onclick="closeInvite()">Done</button>
+  </div>
+</div>
+
+<script src="qrcode.js"></script>
 <script src="nacl-fast.min.js"></script>
 <script>
   // ---------- Protocol 2 (CHATBIN v1) Codec ----------
@@ -472,8 +507,8 @@
     const VERSION = 0x01;
     const HEADER_SIZE = 10;
     const TRAILER_SIZE = 2;
-    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, typing: 7 };
-    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong', 7: 'typing' };
+    const OP = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, typing: 7, read: 8 };
+    const OP_TO_TYPE = { 1: 'login', 2: 'message', 3: 'ack', 4: 'users', 5: 'ping', 6: 'pong', 7: 'typing', 8: 'read' };
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
@@ -549,6 +584,11 @@
           encodeInt64(chunks, packet.ts || 0);
           break;
         case 'typing':
+          encodeStr16(chunks, packet.from);
+          encodeStr16(chunks, packet.to);
+          break;
+        case 'read':
+          encodeStr16(chunks, packet.id);
           encodeStr16(chunks, packet.from);
           encodeStr16(chunks, packet.to);
           break;
@@ -644,6 +684,11 @@
         case 'users':
           msg.online = readStrList();
           msg.all = readStrList();
+          if (pos < end) {                       // optional: last-seen time for each of "all"
+            const n = view.getUint16(pos, false); pos += 2;
+            msg.lastSeenAt = [];
+            for (let i = 0; i < n; i++) msg.lastSeenAt.push(readInt64());
+          }
           break;
         case 'ping':
           msg.ts = readInt64();
@@ -654,6 +699,11 @@
           msg.ts = readInt64();
           break;
         case 'typing':
+          msg.from = readStr16();
+          msg.to = readStr16();
+          break;
+        case 'read':
+          msg.id = readStr16();
           msg.from = readStr16();
           msg.to = readStr16();
           break;
@@ -682,6 +732,9 @@
   const pending = new Map();            // id -> my messages not yet acked (resent after reconnect)
   const typingUntil = {};               // contact name -> time (ms) until which we show "typing…"
   let lastTypingSent = 0;               // when I last told the server I am typing (sent at most every 2 s)
+  const lastSeenAt = {};                // contact name -> when they were last online (from the server)
+  const readUpTo = {};                  // contact name -> id of my last message they have read
+  const readSent = {};                  // contact name -> id of their last message I reported as read
 
   // Single-clock RTT tracking (performance.now)
   const sendTimes = new Map();          // message id -> performance.now()
@@ -941,6 +994,9 @@
       sendPacket(sock, { type: 'login', from: me, lastSeen: lastSeq });
       // 2) resend every message the server has not acknowledged yet
       pending.forEach((m) => sendPacket(sock, m));
+      // 3) read receipts are not stored by the server, so report the open chat as read again
+      for (const k in readSent) delete readSent[k];
+      markRead();
     };
     sock.onmessage = (e) => {
       if (sock !== ws) return;
@@ -1016,6 +1072,42 @@
     if (!document.hidden && me && (!ws || ws.readyState > 1)) { attempts = 0; reconnectNow(); }
   });
 
+  // ---------- invite: QR code with this server's address ----------
+  // On a phone the page is already open at http://<laptop-ip>:8080, so that address is used directly.
+  // On the laptop (localhost) the server's /api/join lists its Wi-Fi addresses instead.
+  async function openInvite() {
+    let urls = [];
+    const here = location.origin + '/';
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) urls = [here];
+    try {
+      const more = (await (await fetch('/api/join')).json()).urls || [];
+      more.forEach((u) => { if (!urls.includes(u)) urls.push(u); });
+    } catch (e) {}
+    if (!urls.length) urls = [here];
+    showInvite(urls[0], urls);
+    document.getElementById('invite').classList.add('open');
+  }
+  function showInvite(url, all) {
+    const qr = qrcode(0, 'M');                      // smallest QR version that fits, medium error correction
+    qr.addData(url);
+    qr.make();
+    const cell = Math.max(4, Math.floor(220 / qr.getModuleCount()));
+    document.getElementById('invite-qr').innerHTML = qr.createSvgTag({ cellSize: cell, margin: 0 });
+    document.getElementById('invite-url').textContent = url.replace(/\/$/, '');
+    const alts = document.getElementById('invite-alts');
+    alts.innerHTML = '';
+    if (all.length > 1) all.forEach((u) => {         // several networks: pick the one the guest is on
+      const b = el('button', u === url ? 'on' : '', u.replace('http://', '').replace(/\/$/, ''));
+      b.type = 'button';
+      b.onclick = () => showInvite(u, all);
+      alts.appendChild(b);
+    });
+  }
+  function closeInvite() { document.getElementById('invite').classList.remove('open'); }
+
+  setInterval(() => { if (me) renderContacts(); }, 30000);           // keeps "last seen 5 min ago" current
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) markRead(); });
+
   function setStatus(text, color) {
     document.getElementById('status-text').textContent = text;
     document.getElementById('status').style.setProperty('--st', color);   // colour of the status dot
@@ -1035,9 +1127,13 @@
     lastHeard = Date.now();
 
     if (msg.type === 'users') {
+      const cameBack = msg.online.filter((u) => !onlineUsers.includes(u));
       onlineUsers = msg.online;
       allUsers = msg.all;
+      (msg.lastSeenAt || []).forEach((t, i) => { if (t) lastSeenAt[msg.all[i]] = t; });
+      cameBack.forEach((u) => { delete readSent[u]; });   // they missed my read receipt while offline: resend
       renderContacts();
+      markRead();
 
     } else if (msg.type === 'ack') {
       if (sendTimes.has(msg.id)) {
@@ -1060,6 +1156,13 @@
           lastMeasuredRttMs = rtt;
           updateStatusMeta();
         }
+      }
+
+    } else if (msg.type === 'read') {
+      // The other person has read my messages up to msg.id: show ✓✓ on them
+      if (msg.from && msg.from !== me) {
+        readUpTo[msg.from] = msg.id;
+        if (current === msg.from) renderLog();
       }
 
     } else if (msg.type === 'typing') {
@@ -1121,6 +1224,7 @@
     return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   }
   const ICON_TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICON_READ = '<svg class="read" viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.5l4.5 4.5L17 7.5"/><path d="M12.5 16.5l.5.5L22.5 7.5"/></svg>';
   const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
   const ICON_LOCK = '<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
 
@@ -1170,7 +1274,7 @@
       if (last) r1.appendChild(el('span', 'c-time', timeLabel(last.timestamp)));
       const r2 = el('div', 'c-row');
       const preview = last ? (last.from === me ? 'You: ' : '') + decryptBody(last.body).replace(/\s+/g, ' ')
-        : (onlineUsers.includes(u) ? 'Online · say hi 👋' : 'Offline');
+        : (onlineUsers.includes(u) ? 'Online · say hi 👋' : (lastSeenLabel(u) || 'Offline'));
       r2.appendChild(isTyping(u) ? el('span', 'c-prev typing', 'typing…') : el('span', 'c-prev', preview));
       if (unread[u]) r2.appendChild(el('span', 'badge', String(unread[u])));
       main.appendChild(r1);
@@ -1192,13 +1296,37 @@
     paintAvatar(document.getElementById('peer-avatar'), current, online);
     document.getElementById('peer-name').textContent = current;
     const st = document.getElementById('peer-status');
-    st.textContent = isTyping(current) ? 'typing…' : (online ? 'online' : 'offline · messages are delivered when they reconnect');
+    st.textContent = isTyping(current) ? 'typing…'
+      : (online ? 'online' : (lastSeenLabel(current) || 'offline') + ' · messages are delivered when they reconnect');
     st.classList.toggle('on', online);
     st.classList.toggle('typing', isTyping(current));
   }
 
   // ---------- typing indicator ----------
   function isTyping(u) { return (typingUntil[u] || 0) > Date.now(); }
+
+  // ---------- last seen ----------
+  function lastSeenLabel(u) {
+    const t = lastSeenAt[u];
+    if (!t || onlineUsers.includes(u)) return '';
+    const mins = Math.floor((Date.now() - t) / 60000);
+    if (mins < 1) return 'last seen just now';
+    if (mins < 60) return 'last seen ' + mins + ' min ago';
+    const day = dayLabel(t);
+    return 'last seen ' + (day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day) + ' at ' + timeLabel(t);
+  }
+
+  // ---------- read receipts ----------
+  // When their chat is open on my screen, tell them I have read up to their latest message.
+  function markRead() {
+    if (!current || document.hidden || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const theirs = (logs[current] || []).filter((m) => m.from === current);
+    if (!theirs.length) return;
+    const lastId = theirs[theirs.length - 1].id;
+    if (readSent[current] === lastId) return;      // already reported
+    readSent[current] = lastId;
+    sendPacket(ws, { type: 'read', from: me, to: current, id: lastId });
+  }
 
   function showTypingRow() {                    // the "• • •" bubble at the bottom of the open chat
     const box = document.getElementById('log');
@@ -1227,7 +1355,9 @@
     box.innerHTML = '';
     if (!current) return;
     let prev = null;
-    (logs[current] || []).forEach((m) => {
+    const log = logs[current] || [];
+    const readIdx = readUpTo[current] ? log.findIndex((x) => x.from === me && x.id === readUpTo[current]) : -1;
+    log.forEach((m, i) => {
       if (!prev || dayLabel(prev.timestamp) !== dayLabel(m.timestamp)) {
         box.appendChild(el('div', 'day', dayLabel(m.timestamp || Date.now())));
         prev = null;
@@ -1243,7 +1373,8 @@
       const meta = el('div', 'meta');
       if (m.body && m.body.startsWith('enc:')) meta.insertAdjacentHTML('beforeend', ICON_LOCK);   // sent encrypted
       meta.appendChild(el('span', '', timeLabel(m.timestamp)));
-      if (mine) meta.insertAdjacentHTML('beforeend', ackedIds.has(m.id) ? ICON_TICK : ICON_CLOCK); // ✓ = server acked
+      if (mine) meta.insertAdjacentHTML('beforeend', i <= readIdx ? ICON_READ             // ✓✓ = they read it
+        : (ackedIds.has(m.id) ? ICON_TICK : ICON_CLOCK));                                    // ✓ = server acked
       bubble.appendChild(body);
       bubble.appendChild(meta);
       row.appendChild(bubble);
@@ -1252,6 +1383,7 @@
     });
     box.scrollTop = box.scrollHeight;
     showTypingRow();
+    markRead();
   }
 
   // ---------- sending ----------

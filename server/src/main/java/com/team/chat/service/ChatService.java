@@ -51,6 +51,9 @@ public class ChatService {
     // every username that has registered or logged in
     private final Set<String> knownUsers = ConcurrentHashMap.newKeySet();
 
+    // username -> when their last device disconnected (for "last seen"); kept in memory only
+    private final Map<String, Long> lastSeenAt = new ConcurrentHashMap<>();
+
     private record ClientConnection(WebSocketSession session, ProtocolCodec codec) {
     }
 
@@ -94,7 +97,7 @@ public class ChatService {
             case "ping" -> handlePing(session, codec, packet);
             case "login" -> handleLogin(session, codec, packet);
             case "message" -> handleChatMessage(session, codec, packet, inboundWireBytes, startNanos);
-            case "typing" -> handleTyping(session, packet);
+            case "typing", "read" -> relayLive(session, packet);
             default -> { }
         }
     }
@@ -202,9 +205,10 @@ public class ChatService {
         metricsService.recordServerProcessingNanos(System.nanoTime() - startNanos);
     }
 
-    // Typing indicator: forwarded straight to the recipient's open devices (each in its own protocol).
-    // Not stored, not acked, not replayed: if the recipient is offline the signal is simply dropped.
-    private void handleTyping(WebSocketSession session, ChatPacket packet) {
+    // Typing indicators and read receipts: forwarded straight to the recipient's open devices (each in its
+    // own protocol). Not stored, not acked, not replayed: if the recipient is offline the signal is dropped
+    // (for read receipts the reader's phone sends it again when the other person comes back online).
+    private void relayLive(WebSocketSession session, ChatPacket packet) {
         String sender = sessionToUser.get(session.getId());
         String to = packet.getTo() == null ? "" : packet.getTo().trim();
         if (sender == null || to.isEmpty() || to.equals(sender)) {
@@ -214,9 +218,12 @@ public class ChatService {
         if (targets == null) {
             return;
         }
-        ChatPacket typing = ChatPacket.typing(sender, to);   // sender comes from the session, not the packet
+        // sender comes from the session, not the packet, so nobody can fake someone else
+        ChatPacket live = "read".equals(packet.getType())
+                ? ChatPacket.read(sender, to, packet.getId())
+                : ChatPacket.typing(sender, to);
         for (ClientConnection target : targets) {
-            send(target.session(), target.codec(), typing);
+            send(target.session(), target.codec(), live);
         }
     }
 
@@ -230,6 +237,7 @@ public class ChatService {
             sessions.removeIf(c -> c.session().getId().equals(session.getId()) || !c.session().isOpen());
             if (sessions.isEmpty()) {
                 userSessions.remove(name, sessions);
+                lastSeenAt.put(name, System.currentTimeMillis());
                 metricsService.setUserOffline(name);
                 System.out.println(name + " left | online users: " + userSessions.size());
                 broadcastUsers();
@@ -243,10 +251,12 @@ public class ChatService {
     }
 
     private void broadcastUsers() {
-        ChatPacket usersPacket = ChatPacket.users(
-                new ArrayList<>(userSessions.keySet()),
-                new ArrayList<>(new TreeSet<>(knownUsers))
-        );
+        List<String> all = new ArrayList<>(new TreeSet<>(knownUsers));
+        List<Long> seen = new ArrayList<>(all.size());
+        for (String user : all) {
+            seen.add(userSessions.containsKey(user) ? 0L : lastSeenAt.getOrDefault(user, 0L));
+        }
+        ChatPacket usersPacket = ChatPacket.users(new ArrayList<>(userSessions.keySet()), all, seen);
         for (Set<ClientConnection> sessions : userSessions.values()) {
             for (ClientConnection conn : sessions) {
                 send(conn.session(), conn.codec(), usersPacket);

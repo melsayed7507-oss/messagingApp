@@ -59,13 +59,14 @@ class Writer {
   dbl(n) { const b = Buffer.alloc(8); b.writeDoubleBE(n); this.parts.push(b); }
   bytes() { return Buffer.concat(this.parts); }
 }
-const OPS = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, typing: 7 };
+const OPS = { login: 1, message: 2, ack: 3, users: 4, ping: 5, pong: 6, typing: 7, read: 8 };
 function binEncode(p) {
   const w = new Writer();
   if (p.type === 'login') { w.str(p.from); w.long(p.lastSeen || 0); }
   else if (p.type === 'message') { w.str(p.id); w.str(p.from); w.str(p.to); w.long(p.timestamp || 0); w.long(p.seq || 0); w.str(p.body); }
   else if (p.type === 'ping') { w.long(p.ts || 0); w.dbl(-1); w.dbl(-1); }
   else if (p.type === 'typing') { w.str(p.from); w.str(p.to); }
+  else if (p.type === 'read') { w.str(p.id); w.str(p.from); w.str(p.to); }
   const payload = w.bytes();
   const frame = Buffer.alloc(10 + payload.length + 2);
   frame.writeUInt16BE(0x4348, 0); frame[2] = 1; frame[3] = OPS[p.type]; frame[4] = 0; frame[5] = 0;
@@ -90,6 +91,7 @@ function binDecode(buf) {
     case 4: return { type: 'users', online: list(), all: list() };
     case 6: return { type: 'pong', ts: long() };
     case 7: return { type: 'typing', from: str(), to: str() };
+    case 8: return { type: 'read', id: str(), from: str(), to: str() };
     default: return { type: 'op' + f[3] };
   }
 }
@@ -273,6 +275,12 @@ async function main() {
   const hT = await api('GET', '/api/history', null, tokC);
   check('typing signals are not saved in history', h0ok(hT) && hT.json.messages.length === hBefore);
 
+  section('6c. Read receipts and "last seen" (extras)');
+  c.send({ type: 'read', from: C, to: A, id: idAC });  // binary user C has read A's message
+  check('binary "read" receipt reaches the JSON sender with the message id', (await a.waitFor((p) => p.type === 'read' && p.from === C))?.id === idAC);
+  const lastUsers = [...a.inbox].reverse().find((p) => p.type === 'users');
+  check('users list carries a lastSeenAt time for every user', Array.isArray(lastUsers?.lastSeenAt) && lastUsers.lastSeenAt.length === lastUsers.all.length);
+
   section('7. Bad input does not break the server');
   const before = (await api('GET', '/api/metrics')).json.protocolErrors;
   const broken = binEncode({ type: 'ping', ts: 1 }); broken[broken.length - 1] ^= 0xff; // corrupt the CRC
@@ -327,6 +335,10 @@ async function main() {
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   check(`silent connection closed by the server after ${secs} s`, code !== null && Date.now() - t0 <= 11500, 'code ' + code);
   check('active pinging clients were NOT dropped', [a, b2, b3, c].every((x) => x.closeCode === null));
+  const goneName = 'chk_silent_' + tag;
+  const seenUsers = await a.waitFor((p) => p.type === 'users' && p.all.includes(goneName) && !p.online.includes(goneName));
+  const seenAt = seenUsers && seenUsers.lastSeenAt ? seenUsers.lastSeenAt[seenUsers.all.indexOf(goneName)] : 0;
+  check('"last seen" time recorded when the dropped user went offline', seenAt > 0 && Math.abs(Date.now() - seenAt) < 15000);
   clearInterval(keepAlive);
 
   // remember enough to check persistence after a restart
