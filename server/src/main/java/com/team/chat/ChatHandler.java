@@ -31,8 +31,8 @@ public class ChatHandler extends AbstractWebSocketHandler {
     private final Map<String, ProtocolType> sessionProtocols = new ConcurrentHashMap<>();
 
     // Dead-connection detection: a phone in airplane mode never closes its socket, so the server
-    // would think it is still connected. Clients ping every 4 s; a session silent for 12 s is dropped.
-    private static final long IDLE_TIMEOUT_MS = 12_000;
+    // would think it is still connected. Clients ping every 4 s; a session silent for 9 s (two missed pings) is dropped.
+    private static final long IDLE_TIMEOUT_MS = 9_000;
     private final Map<String, WebSocketSession> openSessions = new ConcurrentHashMap<>();
     private final Map<String, Long> lastActivity = new ConcurrentHashMap<>();
 
@@ -115,11 +115,11 @@ public class ChatHandler extends AbstractWebSocketHandler {
     }
 
     /**
-     * Every 2 s: drop sessions that have sent nothing (not even a heartbeat ping) for 12 s,
-     * so the active-connection count falls within about 10-14 s when a phone loses its network.
+     * Every 1 s: drop sessions that have sent nothing (not even a heartbeat ping) for 9 s,
+     * so the active-connection count falls within about 10 s when a phone loses its network (rubric).
      * Cleanup runs first (it is safe to run twice), then the socket is closed.
      */
-    @Scheduled(fixedRate = 2000)
+    @Scheduled(fixedRate = 1000)
     public void dropSilentConnections() {
         long now = System.currentTimeMillis();
         for (Map.Entry<String, Long> entry : lastActivity.entrySet()) {

@@ -317,7 +317,7 @@ async function main() {
   check('both protocols have traffic', m1.protocols?.json?.messagesIn > 0 && m1.protocols?.binary?.messagesIn > 0);
   check('duplicate was counted', m1.totalDuplicatesIgnored >= 1);
 
-  section('12. Dead connection is dropped within ~14 s (no heartbeat)');
+  section('12. Dead connection is dropped within ~10 s (no heartbeat)');
   console.log('        waiting up to 20 s on a silent connection...');
   const silent = await new Client('chk_silent_' + tag, null).open();
   const t0 = Date.now();
@@ -325,7 +325,7 @@ async function main() {
   const keepAlive = setInterval(() => { for (const x of [a, b2, b3, c]) try { x.send({ type: 'ping', ts: 1 }); } catch {} }, 3000);
   const code = await silent.waitClose(20000);
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  check(`silent connection closed by the server after ${secs} s`, code !== null && Date.now() - t0 <= 16000, 'code ' + code);
+  check(`silent connection closed by the server after ${secs} s`, code !== null && Date.now() - t0 <= 11500, 'code ' + code);
   check('active pinging clients were NOT dropped', [a, b2, b3, c].every((x) => x.closeCode === null));
   clearInterval(keepAlive);
 
