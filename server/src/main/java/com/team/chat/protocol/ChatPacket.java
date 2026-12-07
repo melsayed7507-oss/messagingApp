@@ -20,6 +20,7 @@ public class ChatPacket {
     private long lastSeen;
     private List<String> online = Collections.emptyList();
     private List<String> all = Collections.emptyList();
+    private List<Long> lastSeenAt = Collections.emptyList();   // users packet: when each of "all" was last online (0 = online/unknown)
     private long clientTs;
     private double lastMsgRttMs = -1.0;
     private double lastPingRttMs = -1.0;
@@ -39,6 +40,35 @@ public class ChatPacket {
         p.setType("users");
         p.setOnline(new ArrayList<>(online));
         p.setAll(new ArrayList<>(all));
+        return p;
+    }
+
+    /**
+     * Typing indicator: "from is typing to to". Relayed live, never stored or acked.
+     */
+    public static ChatPacket typing(String from, String to) {
+        ChatPacket p = new ChatPacket();
+        p.setType("typing");
+        p.setFrom(from);
+        p.setTo(to);
+        return p;
+    }
+
+    public static ChatPacket users(List<String> online, List<String> all, List<Long> lastSeenAt) {
+        ChatPacket p = users(online, all);
+        p.setLastSeenAt(new ArrayList<>(lastSeenAt));
+        return p;
+    }
+
+    /**
+     * Read receipt: "from has read everything to up to and including message id". Relayed live, never stored.
+     */
+    public static ChatPacket read(String from, String to, String id) {
+        ChatPacket p = new ChatPacket();
+        p.setType("read");
+        p.setFrom(from);
+        p.setTo(to);
+        p.setId(id);
         return p;
     }
 
@@ -142,6 +172,14 @@ public class ChatPacket {
 
     public void setAll(List<String> all) {
         this.all = all == null ? Collections.emptyList() : all;
+    }
+
+    public List<Long> getLastSeenAt() {
+        return lastSeenAt;
+    }
+
+    public void setLastSeenAt(List<Long> lastSeenAt) {
+        this.lastSeenAt = lastSeenAt == null ? Collections.emptyList() : lastSeenAt;
     }
 
     public long getClientTs() {

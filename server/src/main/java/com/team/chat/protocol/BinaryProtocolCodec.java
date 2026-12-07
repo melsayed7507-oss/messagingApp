@@ -17,7 +17,7 @@ import java.util.List;
  * Frame layout (Big-Endian / Network Byte Order):
  *   [0..1]   uint16  Magic = 0x4348 ("CH")
  *   [2]      uint8   Version = 0x01
- *   [3]      uint8   Opcode (1=login, 2=message, 3=ack, 4=users, 5=ping, 6=pong)
+ *   [3]      uint8   Opcode (1=login, 2=message, 3=ack, 4=users, 5=ping, 6=pong, 7=typing, 8=read)
  *   [4]      uint8   Flags = 0x00
  *   [5]      uint8   Reserved = 0x00
  *   [6..9]   uint32  PayloadLength (N bytes)
@@ -38,6 +38,8 @@ public class BinaryProtocolCodec implements ProtocolCodec {
     public static final byte OP_USERS = 0x04;
     public static final byte OP_PING = 0x05;
     public static final byte OP_PONG = 0x06;
+    public static final byte OP_TYPING = 0x07;
+    public static final byte OP_READ = 0x08;
 
     @Override
     public ProtocolType protocol() {
@@ -107,6 +109,9 @@ public class BinaryProtocolCodec implements ProtocolCodec {
                 packet.setType("users");
                 packet.setOnline(readStrList(payload));
                 packet.setAll(readStrList(payload));
+                if (payload.hasRemaining()) {               // optional: last-seen times, one per "all" entry
+                    packet.setLastSeenAt(readLongList(payload));
+                }
             }
             case OP_PING -> {
                 packet.setType("ping");
@@ -117,6 +122,17 @@ public class BinaryProtocolCodec implements ProtocolCodec {
             case OP_PONG -> {
                 packet.setType("pong");
                 packet.setClientTs(readLong(payload));
+            }
+            case OP_TYPING -> {
+                packet.setType("typing");
+                packet.setFrom(readStr16(payload));
+                packet.setTo(readStr16(payload));
+            }
+            case OP_READ -> {
+                packet.setType("read");
+                packet.setId(readStr16(payload));
+                packet.setFrom(readStr16(payload));
+                packet.setTo(readStr16(payload));
             }
             default -> throw new ProtocolException("Unknown CHATBIN opcode: " + (opcode & 0xFF));
         }
@@ -158,6 +174,7 @@ public class BinaryProtocolCodec implements ProtocolCodec {
                 opcode = OP_USERS;
                 writeStrList(payloadStream, packet.getOnline());
                 writeStrList(payloadStream, packet.getAll());
+                writeLongList(payloadStream, packet.getLastSeenAt());
             }
             case "ping" -> {
                 opcode = OP_PING;
@@ -168,6 +185,17 @@ public class BinaryProtocolCodec implements ProtocolCodec {
             case "pong" -> {
                 opcode = OP_PONG;
                 writeLong(payloadStream, packet.getClientTs());
+            }
+            case "typing" -> {
+                opcode = OP_TYPING;
+                writeStr16(payloadStream, packet.getFrom());
+                writeStr16(payloadStream, packet.getTo());
+            }
+            case "read" -> {
+                opcode = OP_READ;
+                writeStr16(payloadStream, packet.getId());
+                writeStr16(payloadStream, packet.getFrom());
+                writeStr16(payloadStream, packet.getTo());
             }
             default -> throw new ProtocolException("Unsupported CHATBIN packet type: " + packet.getType());
         }
@@ -254,6 +282,32 @@ public class BinaryProtocolCodec implements ProtocolCodec {
         List<String> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             list.add(readStr16(buf));
+        }
+        return list;
+    }
+
+    private static void writeLongList(ByteArrayOutputStream out, List<Long> items) throws ProtocolException {
+        int count = items == null ? 0 : items.size();
+        if (count > 65535) {
+            throw new ProtocolException("List exceeds uint16 max count: " + count);
+        }
+        out.write((count >>> 8) & 0xFF);
+        out.write(count & 0xFF);
+        if (items != null) {
+            for (Long item : items) {
+                writeLong(out, item == null ? 0L : item);
+            }
+        }
+    }
+
+    private static List<Long> readLongList(ByteBuffer buf) throws ProtocolException {
+        if (buf.remaining() < 2) {
+            throw new ProtocolException("Truncated int64 list count");
+        }
+        int count = Short.toUnsignedInt(buf.getShort());
+        List<Long> list = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            list.add(readLong(buf));
         }
         return list;
     }

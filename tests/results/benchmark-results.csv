@@ -1,0 +1,17 @@
+category,label,avg_e2e_ms,min_ms,max_ms,p95_ms,avg_ack_ms,avg_wire_bytes,throughput_mps
+protocol,json_short,5.132,2.448,28.015,9.874,5.062,143.8,193.74
+protocol,chatbin_short,2.502,1.791,7.022,3.955,2.495,99.8,394.78
+protocol,json_medium,2.713,1.310,14.479,6.425,2.671,249.8,365.12
+protocol,chatbin_medium,1.650,0.885,9.016,2.845,1.643,205.8,597.64
+scalability_json,2_clients,1.574,1.215,2.289,2.108,1.571,149.7,625.21
+scalability_chatbin,2_clients,1.285,0.942,2.250,2.132,1.283,105.7,765.19
+scalability_json,10_clients,1.886,1.070,4.291,3.917,1.884,152.7,523.81
+scalability_chatbin,10_clients,1.481,0.891,2.526,2.337,1.478,108.7,663.37
+scalability_json,25_clients,1.608,0.918,3.931,2.960,1.605,152.7,615.10
+scalability_chatbin,25_clients,1.937,0.742,6.627,5.810,1.934,108.7,511.24
+scalability_json,50_clients,2.936,0.953,28.342,6.595,2.933,152.7,338.31
+scalability_chatbin,50_clients,1.689,0.890,7.311,3.295,1.685,108.7,583.89
+crypto_json,plaintext,1.221,0.687,2.387,1.881,1.217,164.8,808.42
+crypto_json,aes_256_gcm,3.607,1.467,24.656,8.694,3.076,195.8,275.16
+crypto_chatbin,plaintext,1.126,0.718,3.283,1.809,1.121,120.8,875.23
+crypto_chatbin,aes_256_gcm,1.715,1.063,12.713,2.393,1.496,151.8,577.40

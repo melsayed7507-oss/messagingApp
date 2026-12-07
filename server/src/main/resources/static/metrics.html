@@ -57,6 +57,23 @@
     border-radius: 8px;
     background: var(--card);
   }
+  /* Phase 9: "scan to join" QR code */
+  button.btn { font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+    color: #fff; border: 0; background: linear-gradient(135deg, #7c5cff, #22d3ee); }
+  .join-overlay { position: fixed; inset: 0; background: rgba(2,6,23,.78); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+  .join-overlay.open { display: flex; }
+  .join-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 28px;
+    text-align: center; max-width: 420px; width: 100%; }
+  .join-card h2 { margin: 0 0 4px; font-size: 20px; }
+  .join-qr { background: #fff; border-radius: 14px; padding: 14px; display: inline-block; margin: 16px 0 12px; }
+  .join-qr svg { display: block; }
+  .join-url { font-family: ui-monospace, Menlo, monospace; font-size: 17px; font-weight: 700; color: var(--blue); word-break: break-all; }
+  .join-other { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .join-other button { font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    background: #0b1220; color: var(--muted); border: 1px solid var(--border); }
+  .join-other button.on { color: var(--text); border-color: var(--blue); }
+  .join-close { margin-top: 18px; }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -109,6 +126,7 @@
     </div>
     <div class="header-right">
       <span id="stream-badge" class="pill">CONNECTING...</span>
+      <button class="btn" type="button" id="join-open">📱 Join from a phone</button>
       <a class="btn" href="/">Back to Chat</a>
     </div>
   </header>
@@ -194,6 +212,56 @@
   </section>
 </div>
 
+<div class="join-overlay" id="join-overlay">
+  <div class="join-card">
+    <h2>Scan to join</h2>
+    <div class="sub">Phone on the same Wi-Fi or hotspot as this laptop → open the camera → scan.</div>
+    <div class="join-qr" id="join-qr"></div>
+    <div class="join-url" id="join-url"></div>
+    <div class="join-other" id="join-other"></div>
+    <button class="btn join-close" type="button" id="join-close">Done</button>
+  </div>
+</div>
+
+<script src="qrcode.js"></script>
+<script>
+  // ---------- Phase 9: "scan to join" QR code ----------
+  // The server lists this laptop's private Wi-Fi addresses (/api/join); the QR encodes http://<address>:<port>/
+  (function setupJoin() {
+    const overlay = document.getElementById('join-overlay');
+    function show(url, all) {
+      const qr = qrcode(0, 'M');                 // type 0 = smallest size that fits, M = medium error correction
+      qr.addData(url);
+      qr.make();
+      const cell = Math.max(4, Math.floor(260 / qr.getModuleCount()));   // about 260 px wide
+      document.getElementById('join-qr').innerHTML = qr.createSvgTag({ cellSize: cell, margin: 0 });
+      document.getElementById('join-url').textContent = url;
+      const other = document.getElementById('join-other');
+      other.innerHTML = '';
+      if (all.length > 1) {                      // laptop on several networks: let the presenter pick the right one
+        all.forEach((u) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = u.replace('http://', '').replace(/\/$/, '');
+          b.className = u === url ? 'on' : '';
+          b.onclick = () => show(u, all);
+          other.appendChild(b);
+        });
+      }
+    }
+    document.getElementById('join-open').onclick = async () => {
+      let urls = [];
+      try { urls = (await (await fetch('/api/join')).json()).urls || []; } catch (e) {}
+      const here = location.origin + '/';
+      if (!/localhost|127\.0\.0\.1/.test(location.hostname)) urls = [here, ...urls.filter((u) => u !== here)];
+      if (!urls.length) urls = [here];           // no Wi-Fi address found: fall back to this page's own address
+      show(urls[0], urls);
+      overlay.classList.add('open');
+    };
+    document.getElementById('join-close').onclick = () => overlay.classList.remove('open');
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.remove('open'); };
+  })();
+</script>
 <script>
   let ws = null;
   let reconnectTimer = null;

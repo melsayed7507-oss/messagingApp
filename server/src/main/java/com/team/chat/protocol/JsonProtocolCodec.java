@@ -57,6 +57,7 @@ public class JsonProtocolCodec implements ProtocolCodec {
         packet.setLastPingRttMs(toDouble(map.get("lastPingRttMs"), -1.0));
         packet.setOnline(toStringList(map.get("online")));
         packet.setAll(toStringList(map.get("all")));
+        packet.setLastSeenAt(toLongList(map.get("lastSeenAt")));
         return packet;
     }
 
@@ -92,6 +93,13 @@ public class JsonProtocolCodec implements ProtocolCodec {
                 out.put("type", "users");
                 out.put("online", packet.getOnline());
                 out.put("all", packet.getAll());
+                out.put("lastSeenAt", packet.getLastSeenAt());
+            }
+            case "read" -> {
+                out.put("type", "read");
+                out.put("from", nonNull(packet.getFrom()));
+                out.put("to", nonNull(packet.getTo()));
+                out.put("id", nonNull(packet.getId()));
             }
             case "ping" -> {
                 out.put("type", "ping");
@@ -104,6 +112,11 @@ public class JsonProtocolCodec implements ProtocolCodec {
                 if (packet.getLastPingRttMs() >= 0) {
                     out.put("lastPingRttMs", packet.getLastPingRttMs());
                 }
+            }
+            case "typing" -> {
+                out.put("type", "typing");
+                out.put("from", nonNull(packet.getFrom()));
+                out.put("to", nonNull(packet.getTo()));
             }
             case "pong" -> {
                 out.put("type", "pong");
@@ -134,6 +147,17 @@ public class JsonProtocolCodec implements ProtocolCodec {
 
     private static double toDouble(Object o, double fallback) {
         return o instanceof Number n ? n.doubleValue() : fallback;
+    }
+
+    private static List<Long> toLongList(Object o) {
+        if (!(o instanceof List<?> list)) {
+            return List.of();
+        }
+        List<Long> result = new ArrayList<>(list.size());
+        for (Object item : list) {
+            result.add(item instanceof Number n ? n.longValue() : 0L);
+        }
+        return result;
     }
 
     private static List<String> toStringList(Object o) {

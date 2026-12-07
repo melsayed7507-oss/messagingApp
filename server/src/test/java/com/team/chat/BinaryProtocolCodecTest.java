@@ -74,6 +74,31 @@ class BinaryProtocolCodecTest {
         ChatPacket decodedPong = roundTripBinary(pong);
         assertEquals("pong", decodedPong.getType());
         assertEquals(1700000000999L, decodedPong.getClientTs());
+
+        ChatPacket typing = ChatPacket.typing("ali", "sara");
+        ChatPacket decodedTyping = roundTripBinary(typing);
+        assertEquals("typing", decodedTyping.getType());
+        assertEquals("ali", decodedTyping.getFrom());
+        assertEquals("sara", decodedTyping.getTo());
+        TextMessage typingJson = (TextMessage) jsonCodec.encode(typing);
+        ChatPacket decodedTypingJson = jsonCodec.decodeText(typingJson.getPayload());
+        assertEquals("typing", decodedTypingJson.getType());
+        assertEquals("ali", decodedTypingJson.getFrom());
+        assertEquals("sara", decodedTypingJson.getTo());
+
+        ChatPacket read = ChatPacket.read("sara", "ali", "1700000000000-xyz");
+        ChatPacket decodedRead = roundTripBinary(read);
+        assertEquals("read", decodedRead.getType());
+        assertEquals("sara", decodedRead.getFrom());
+        assertEquals("ali", decodedRead.getTo());
+        assertEquals("1700000000000-xyz", decodedRead.getId());
+        TextMessage readJson = (TextMessage) jsonCodec.encode(read);
+        assertEquals("1700000000000-xyz", jsonCodec.decodeText(readJson.getPayload()).getId());
+
+        ChatPacket usersSeen = ChatPacket.users(List.of("ali"), List.of("ali", "sara"), List.of(0L, 1700000000555L));
+        assertEquals(List.of(0L, 1700000000555L), roundTripBinary(usersSeen).getLastSeenAt());
+        TextMessage usersJson = (TextMessage) jsonCodec.encode(usersSeen);
+        assertEquals(List.of(0L, 1700000000555L), jsonCodec.decodeText(usersJson.getPayload()).getLastSeenAt());
     }
 
     @Test
