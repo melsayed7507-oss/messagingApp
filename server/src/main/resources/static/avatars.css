@@ -1,0 +1,17 @@
+/* avatars.css: Netflix-style avatar picker. Look only. */
+
+.avatar.emoji { font-size: 24px; }
+.avatar.sm.emoji { font-size: 21px; }
+
+#me-avatar { cursor: pointer; transition: transform .15s; }
+#me-avatar:hover { transform: scale(1.07); }
+
+.av-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0 6px; }
+.av-pick {
+  aspect-ratio: 1; padding: 0; display: grid; place-items: center; font-size: 34px;
+  border-radius: 50%; border: 3px solid transparent; cursor: pointer;
+  background: linear-gradient(135deg, hsl(var(--h) 85% 62%), hsl(calc(var(--h) + 40) 85% 48%));
+  transition: transform .15s, border-color .2s, box-shadow .2s;
+}
+.av-pick:hover { transform: scale(1.1); }
+.av-pick.on { border-color: #fff; box-shadow: 0 0 0 3px rgba(34, 211, 238, .55); }

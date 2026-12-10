@@ -14,6 +14,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -69,6 +71,16 @@ public class DatabaseService {
 
             st.execute("CREATE INDEX IF NOT EXISTS idx_messages_recipient_seq ON messages(recipient, seq)");
             st.execute("CREATE INDEX IF NOT EXISTS idx_messages_participants ON messages(sender, recipient, id)");
+            
+            // UI feature: avatar column. Added to existing databases without losing any data.
+            try {
+                st.execute("ALTER TABLE users ADD COLUMN avatar TEXT");
+            } catch (SQLException e) {
+                // "duplicate column" just means it was already added on an earlier start
+                if (e.getMessage() == null || !e.getMessage().contains("duplicate column")) {
+                    throw e;
+                }
+            }
         }
     }
 
@@ -119,6 +131,32 @@ public class DatabaseService {
         }
     }
 
+        /** Saves a user's chosen avatar id (for example "fox"). Returns false if the user does not exist. */
+    public synchronized boolean setAvatar(String username, String avatar) {
+        String sql = "UPDATE users SET avatar = ? WHERE username = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, avatar);
+            ps.setString(2, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to save avatar", e);
+        }
+    }
+
+    /** Everyone's avatar choice as username -> avatar id. People who never picked one are left out. */
+    public synchronized Map<String, String> getAllAvatars() {
+        Map<String, String> result = new LinkedHashMap<>();
+        String sql = "SELECT username, avatar FROM users WHERE avatar IS NOT NULL";
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                result.put(rs.getString("username"), rs.getString("avatar"));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to load avatars", e);
+        }
+        return result;
+    }
     public synchronized boolean userExists(String username) {
         String sql = "SELECT 1 FROM users WHERE username = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
