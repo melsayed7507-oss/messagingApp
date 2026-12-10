@@ -1,0 +1,38 @@
+/* themes.css: chat backgrounds (WhatsApp-style). Look only, no chat logic. */
+
+:root {
+  --bg-aurora: radial-gradient(circle at 20% 20%, rgba(124,92,255,.55), transparent 55%), radial-gradient(circle at 80% 80%, rgba(34,211,238,.4), transparent 55%), #0a0c1b;
+  --bg-sunset: linear-gradient(170deg, #2b1055 0%, #7b2d6e 50%, #c2543f 100%);
+  --bg-ocean: linear-gradient(180deg, #03233a 0%, #0b5d7a 60%, #1496a8 100%);
+  --bg-forest: linear-gradient(160deg, #0b2e1f 0%, #1d5b3a 60%, #2f8f5b 100%);
+  --bg-candy: linear-gradient(135deg, #5b1d9e 0%, #c2308a 55%, #ef6a4c 100%);
+  --bg-neon: radial-gradient(circle at 20% 15%, rgba(244,114,182,.5), transparent 45%), radial-gradient(circle at 85% 80%, rgba(34,211,238,.45), transparent 45%), #0a0c1b;
+  --bg-plain: #0d0f22;
+
+  /* twinkling stars: a tiled SVG over a night-sky gradient */
+  --bg-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Ccircle cx='20' cy='30' r='1.5' fill='white'/%3E%3Ccircle cx='90' cy='80' r='1' fill='white' opacity='.7'/%3E%3Ccircle cx='150' cy='40' r='2' fill='white'/%3E%3Ccircle cx='60' cy='140' r='1' fill='white' opacity='.8'/%3E%3Ccircle cx='170' cy='150' r='1.5' fill='white' opacity='.9'/%3E%3Ccircle cx='120' cy='185' r='1' fill='white' opacity='.6'/%3E%3C/svg%3E") 0 0 / 200px 200px repeat, linear-gradient(180deg, #050818, #141a45);
+
+  /* blueprint grid */
+  --bg-blueprint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M32 0V32H0' fill='none' stroke='white' stroke-opacity='.09'/%3E%3C/svg%3E") 0 0 / 32px 32px repeat, #0f2a4a;
+
+  /* polka dots */
+  --bg-polka: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Ccircle cx='9' cy='9' r='3' fill='white' fill-opacity='.14'/%3E%3Ccircle cx='27' cy='27' r='3' fill='white' fill-opacity='.14'/%3E%3C/svg%3E") 0 0 / 36px 36px repeat, #3b2a7a;
+
+  /* emoji doodles (cat, rocket, star, pizza, rainbow, unicorn) */
+  --bg-doodles: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cg font-size='26' opacity='.22'%3E%3Ctext x='18' y='48'%3E&%23x1F431;%3C/text%3E%3Ctext x='140' y='36'%3E&%23x1F680;%3C/text%3E%3Ctext x='84' y='112'%3E&%23x2B50;%3C/text%3E%3Ctext x='190' y='120'%3E&%23x1F355;%3C/text%3E%3Ctext x='20' y='184'%3E&%23x1F308;%3C/text%3E%3Ctext x='130' y='200'%3E&%23x1F984;%3C/text%3E%3C/g%3E%3C/svg%3E") 0 0 / 240px 240px repeat, #1a1c40;
+}
+
+/* Apply the chosen background to the message area (only when one is picked) */
+#chat[data-bg] #log { background: var(--chat-bg); }
+#chat[data-bg] .them .bubble { background: rgba(12, 14, 36, .62); }
+#chat[data-bg] .day { background: rgba(12, 14, 36, .55); }
+
+/* The picker window (it reuses the invite window's look) */
+.bg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0 6px; }
+.bg-sw {
+  position: relative; height: 86px; padding: 0; overflow: hidden; display: flex; align-items: flex-end;
+  border: 2px solid var(--line); border-radius: 16px; transition: transform .15s, border-color .2s, box-shadow .2s;
+}
+.bg-sw:hover { transform: translateY(-2px); }
+.bg-sw.on { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, .25); }
+.bg-sw span { width: 100%; padding: 5px 6px; font-size: 12px; font-weight: 700; text-align: center; color: #fff; background: rgba(5, 6, 20, .55); }
