@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * REST endpoints for user registration, login, logout, and persistent message history (Phase 6).
@@ -104,7 +105,38 @@ public class AuthController {
         return ResponseEntity.ok(resp);
     }
 
-    public static String extractBearerToken(String authHeader) {
+    
+        // The avatars people can choose from (must match avatars.js)
+    private static final Set<String> AVATAR_IDS = Set.of(
+            "fox", "panda", "frog", "unicorn", "octopus", "alien",
+            "robot", "cat", "lion", "penguin", "owl", "dragon");
+
+    /** Everyone's avatar choice as { "username": "fox", ... }. Needs a valid login token. */
+    @GetMapping("/avatars")
+    public ResponseEntity<Map<String, Object>> avatars(
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        if (authService.resolveToken(extractBearerToken(authHeader)).isEmpty()) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
+        }
+        return ResponseEntity.ok(new LinkedHashMap<String, Object>(databaseService.getAllAvatars()));
+    }
+
+    /** Saves the caller's own avatar. A user can only ever change their own. */
+    @PostMapping("/avatar")
+    public ResponseEntity<Map<String, Object>> setAvatar(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestBody Map<String, String> body) {
+        Optional<String> userOpt = authService.resolveToken(extractBearerToken(authHeader));
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
+        }
+        String avatar = body.get("avatar");
+        if (avatar == null || !AVATAR_IDS.contains(avatar)) {
+            return ResponseEntity.status(400).body(Map.of("error", "Unknown avatar"));
+        }
+        databaseService.setAvatar(userOpt.get(), avatar);
+        return ResponseEntity.ok(Map.of("ok", true, "avatar", avatar));
+    }public static String extractBearerToken(String authHeader) {
         if (authHeader == null) {
             return null;
         }
