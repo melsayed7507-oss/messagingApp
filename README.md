@@ -10,10 +10,10 @@ A real-time chat system for phones on the same Wi-Fi or hotspot. A Java server r
 - **Two additional features**: registration with persistent SQLite storage, and symmetric end-to-end encryption
 
 ## Team
-- Name 1 (GitHub username)
-- Name 2 (GitHub username)
-- Name 3 (GitHub username)
-- Name 4 (GitHub username)
+- Ayatullah Hatem (ayaeldoweny)
+- Mostafa Mohamed (melsayed7507-oss)
+- Rana Karim (ranakarimelgalaly-wq)
+- Taha Mohamed (OmegaTMH7283)
 
 ## Stack
 - Server: Java 21, Spring Boot (Maven), Spring WebSocket
